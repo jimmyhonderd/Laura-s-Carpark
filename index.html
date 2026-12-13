@@ -90,7 +90,7 @@ body{background:linear-gradient(180deg,#5d5478 0%,#4a4262 40%,#3e3756 100%)}
 <div id="loading">Loading…</div>
 <div class="ov" id="title" hidden><div class="panel">
   <div class="logo">CarMatch</div>
-  <p>Cars only drive <b>straight ahead</b>. If something is in the way (another car, a cone, a kerb) their eyes stay shut. Tap a car with <b>open eyes</b>: it drives onto the road and parks below. <b>3 of the same colour</b> disappear. Don't fill all 7 spots!</p>
+  <p>Cars with <b>open eyes</b> have a free way out over the empty tiles. Tap one and it drives down to the parking strip. <b>3 of the same colour</b> disappear. Don't fill all 7 spots!</p>
   <button class="btn" id="play">PLAY · LEVEL 1</button>
   <button class="btn vi" id="snd">Sound: on</button>
   <div class="tiny">powered by LEDJOCKEY</div>
@@ -114,24 +114,26 @@ try{ navigator.storage&&navigator.storage.persist&&navigator.storage.persist(); 
 const COLORS=['#ff4f9e','#2a7bff','#ffc414','#22b85a','#8b46ff','#ff7417','#e41f2d','#f2f0f5','#14bfc0'];
 function rng(seed){ let a=seed>>>0; return ()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
 const CAP=7, D4=[[0,-1],[1,0],[0,1],[-1,0]]; let UID=0;
-// lot cell: null empty bay | {t:'c',c,dir,id} car | {t:'o',k} obstacle | {t:'r'} inner road
-// walls: Set of edge keys (kerbs/hedges) — an edge blocks movement across it
-const ek=(x,y,d)=>{ if(d===3) return (x-1)+','+y+',1'; if(d===0) return x+','+(y-1)+',2'; return x+','+y+','+d; };
-function clone(L){ return {w:L.w,h:L.h,walls:L.walls,g:L.g.map(c=>c?(c.t==='g'&&c.q?{...c,q:c.q.slice()}:{...c}):null),hold:L.hold.slice(),cap:L.cap}; }
+// cell: null = empty paved tile | {t:'c',c,id,hid,tun} car (all cars face down) | {t:'g',id,q,len,head} garage tube | {t:'o'} planter
+// A car can drive away when it is in the bottom row, or next to an empty tile that is connected (via empty tiles) to the bottom row.
+function clone(L){ return {w:L.w,h:L.h,g:L.g.map(c=>c?(c.t==='g'&&c.q?{...c,q:c.q.slice()}:{...c}):null),hold:L.hold.slice(),cap:L.cap}; }
 const inLot=(L,x,y)=>x>=0&&y>=0&&x<L.w&&y<L.h;
-function drivePath(L,i){ // straight ahead until reaching a road; returns cells incl. the road cell, or null
-  const c=L.g[i]; let x=i%L.w, y=(i/L.w)|0; const [dx,dy]=D4[c.dir]; const out=[];
-  for(let s=0;s<20;s++){ if(L.walls.has(ek(x,y,c.dir))) return null; const nx=x+dx, ny=y+dy; out.push([nx,ny]);
-    if(!inLot(L,nx,ny)) return out; const n=L.g[ny*L.w+nx]; if(n&&n.t==='r') return out; if(n!==null) return null; x=nx; y=ny; }
-  return null; }
-const isFree=(L,i)=>!!drivePath(L,i);
-function take(L,i){ const car=L.g[i], col=car.c; L.g[i]=null; let spawned=null; if(car.tun!=null){ const G=L.g.find(c=>c&&c.t==='g'&&c.q&&c.id===car.tun); if(G&&G.q.length){ spawned={t:'c',c:G.q.shift(),dir:car.dir,id:++UID,tun:car.tun}; L.g[i]=spawned; } } let pos=L.hold.lastIndexOf(col); if(pos<0) L.hold.push(col); else L.hold.splice(pos+1,0,col);
+function reach(L){ const R=new Uint8Array(L.w*L.h), q=[]; for(let x=0;x<L.w;x++){ const i=(L.h-1)*L.w+x; if(L.g[i]===null){ R[i]=1; q.push(i); } }
+  while(q.length){ const i=q.pop(), x=i%L.w, y=(i/L.w)|0; for(const [dx,dy] of D4){ const nx=x+dx, ny=y+dy; if(!inLot(L,nx,ny)) continue; const j=ny*L.w+nx; if(!R[j]&&L.g[j]===null){ R[j]=1; q.push(j); } } } return R; }
+function isFree(L,i,R){ const x=i%L.w, y=(i/L.w)|0; if(y===L.h-1) return true; R=R||reach(L); for(const [dx,dy] of D4){ const nx=x+dx, ny=y+dy; if(inLot(L,nx,ny)&&R[ny*L.w+nx]) return true; } return false; }
+function drivePath(L,i){ const w=L.w,h=L.h, x0=i%w, y0=(i/w)|0; if(y0===h-1) return [[x0,h]];
+  const prev=new Map([[i,-1]]), q=[i]; let end=-1;
+  while(q.length){ const k=q.shift(), x=k%w, y=(k/w)|0; if(k!==i&&y===h-1){ end=k; break; } for(const [dx,dy] of D4){ const nx=x+dx, ny=y+dy; if(!inLot(L,nx,ny)) continue; const j=ny*w+nx; if(!prev.has(j)&&L.g[j]===null){ prev.set(j,k); q.push(j); } } }
+  if(end<0) return null; const out=[]; for(let k=end;k!==i;k=prev.get(k)) out.unshift([k%w,(k/w)|0]); out.push([end%w,h]); return out; }
+function take(L,i){ const car=L.g[i], col=car.c; L.g[i]=null; let spawned=null;
+  if(car.tun!=null){ const G=L.g.find(c=>c&&c.t==='g'&&c.head&&c.id===car.tun); if(G&&G.q.length){ spawned={t:'c',c:G.q.shift(),id:++UID,tun:car.tun}; L.g[i]=spawned; } }
+  let pos=L.hold.lastIndexOf(col); if(pos<0) L.hold.push(col); else L.hold.splice(pos+1,0,col);
   let cleared=-1; if(L.hold.filter(c=>c===col).length>=3){ let k=0; L.hold=L.hold.filter(c=>{ if(c===col&&k<3){k++;return false;} return true; }); cleared=col; }
   return {cleared,spawned,lose:L.hold.length>=L.cap}; }
-const carsLeft=L=>L.g.reduce((n,c)=>n+(c&&c.t==='c'?1:0)+(c&&c.t==='g'&&c.q?c.q.length:0),0);
+const carsLeft=L=>L.g.reduce((n,c)=>n+(c&&c.t==='c'?1:0)+(c&&c.t==='g'&&c.head?c.q.length:0),0);
 const won=L=>carsLeft(L)===0&&L.hold.length===0;
-const freeMoves=L=>{ const m=[]; L.g.forEach((c,i)=>{ if(c&&c.t==='c'&&isFree(L,i)) m.push(i); }); return m; };
-const key=L=>L.g.map(c=>!c?'.':c.t==='c'?String.fromCharCode(97+c.c)+c.dir:c.t==='r'?'=':c.t==='g'?'G'+(c.q?c.q.length:''):'#').join('')+'|'+L.hold.slice().sort().join('');
+function freeMoves(L){ const R=reach(L), m=[]; L.g.forEach((c,i)=>{ if(c&&c.t==='c'&&isFree(L,i,R)) m.push(i); }); return m; }
+const key=L=>L.g.map(c=>!c?'.':c.t==='c'?String.fromCharCode(97+c.c):c.t==='g'?(c.head?'G'+c.q.length:'g'):'#').join('')+'|'+L.hold.slice().sort().join('');
 function solve(L0,limit){ const seen=new Set(); let nodes=0; const path=[];
   function rec(L){ if(won(L)) return true; if(++nodes>limit) return false; const k=key(L); if(seen.has(k)) return false; seen.add(k);
     const cnt={}; L.hold.forEach(c=>cnt[c]=(cnt[c]||0)+1); const mv=freeMoves(L); const av={}; mv.forEach(i=>{ av[L.g[i].c]=(av[L.g[i].c]||0)+1; });
@@ -140,47 +142,38 @@ function solve(L0,limit){ const seen=new Set(); let nodes=0; const path=[];
   return rec(clone(L0))?{path:path.slice(),nodes}:null; }
 function randomFails(L0,r){ for(let t=0;t<8;t++){ const L=clone(L0); let ok=true; while(!won(L)){ const m=freeMoves(L); if(!m.length){ ok=false; break; } if(take(L,m[(r()*m.length)|0]).lose){ ok=false; break; } } if(ok) return false; } return true; }
 function gen(n){
-  for(let attempt=0;attempt<400;attempt++){ const r=rng(n*9973+attempt*7919+11);
-    const w=4+Math.min(2,Math.floor(r()*(1.2+n/7))), h=Math.max(w+1,6+Math.min(3,Math.floor(r()*(1.2+n/6))));
-    const colors=Math.min(9,3+Math.floor((n-1)/3)); const g=new Array(w*h).fill(undefined); const walls=new Set();
-    const shuffle=a=>{ for(let i=a.length-1;i>0;i--){ const j=(r()*(i+1))|0; [a[i],a[j]]=[a[j],a[i]]; } return a; };
-    // inner roads (full row / column) for variety
-    if(n>=3&&h>=6&&r()<.55){ const y=1+Math.floor(r()*(h-2)); for(let x=0;x<w;x++) g[y*w+x]={t:'r'}; }
-    if(n>=6&&w>=6&&r()<.4){ const x=1+Math.floor(r()*(w-2)); for(let y=0;y<h;y++) g[y*w+x]={t:'r'}; }
-    // kerbs along the outer edge (with gaps = driveways) and along inner roads
-    const kerbP=Math.min(.75,.25+n*.025);
-    for(let x=0;x<w;x++){ if(r()<kerbP) walls.add(ek(x,0,0)); if(r()<kerbP) walls.add(ek(x,h-1,2)); }
-    for(let y=0;y<h;y++){ if(r()<kerbP) walls.add(ek(0,y,3)); if(r()<kerbP) walls.add(ek(w-1,y,1)); }
-    for(let i=0;i<w*h;i++){ if(g[i]&&g[i].t==='r') continue; const x=i%w,y=(i/w)|0; D4.forEach(([dx,dy],d)=>{ const nx=x+dx,ny=y+dy; if(inLot({w,h},nx,ny)&&g[ny*w+nx]&&g[ny*w+nx].t==='r'&&r()<kerbP*.6) walls.add(ek(x,y,d)); }); }
-    // hedges between bays
-    const nh=n>=5?Math.floor(r()*Math.min(4,1+n/6)):0; for(let k=0;k<nh;k++){ const x=(r()*w)|0,y=(r()*h)|0,d=1+((r()*2)|0); if(inLot({w,h},x+(d===1),y+(d===2))) walls.add(ek(x,y,d)); }
-    const cells=[]; for(let i=0;i<w*h;i++) if(g[i]===undefined) cells.push(i); shuffle(cells);
-    const no=n>=2?Math.min(5,Math.floor(r()*(1.5+n/5))):0; const kinds=['cone','cone','barrier','planter','tree'];
-    for(let k=0;k<no&&cells.length;k++){ const i=cells.pop(); g[i]={t:'o',k:kinds[(r()*kinds.length)|0]}; }
-    const emptyN=Math.max(1,Math.round(cells.length*(n<4?.16:.08))); for(let k=0;k<emptyN&&cells.length;k++) g[cells.pop()]=null;
-    // reverse construction: place cars one by one; each must have a clear straight run to a road given the cars already placed
+  for(let attempt=0;attempt<300;attempt++){ const r=rng(n*9973+attempt*7919+17);
+    const w=n<3?5:7, h=n<3?6:Math.min(9,6+Math.floor(r()*(1.5+n/6)));
+    const colors=Math.min(9,3+Math.floor((n-1)/3)); const g=new Array(w*h).fill(undefined); const shuffle=a=>{ for(let i=a.length-1;i>0;i--){ const j=(r()*(i+1))|0; [a[i],a[j]]=[a[j],a[i]]; } return a; };
+    const mouths=[]; const garages=[];
+    // garages: vertical tubes, opening downward, placed symmetrically like the original (outer columns are often full-height)
+    const addG=(x,y0,len)=>{ const m=(y0+len)*w+x; if(y0+len>=h) return false; for(let y=y0;y<=y0+len;y++) if(g[y*w+x]!==undefined) return false; const id=++UID; const G={t:'g',id,q:[],len,head:true,x,y0};
+      g[y0*w+x]=G; for(let y=y0+1;y<y0+len;y++) g[y*w+x]={t:'g',id,len}; g[m]={t:'c',c:0,id:++UID,tun:id}; mouths.push(m); garages.push(G); return true; };
+    if(n>=4){ const pairs=Math.min(3,1+Math.floor(r()*(n/7))); const cols=shuffle([0,1,2]).slice(0,pairs);
+      for(const x of cols){ const len=x===0&&r()<.6?h-2:2+Math.floor(r()*Math.min(4,h-4)); const y0=x===0?0:Math.floor(r()*(h-len-1)); if(addG(x,y0,len)) addG(w-1-x,y0,len); } }
+    if(n>=6&&r()<.5){ const y=1+Math.floor(r()*(h-3)); const x=1+Math.floor(r()*2); if(g[y*w+x]===undefined&&g[y*w+w-1-x]===undefined){ g[y*w+x]={t:'o'}; g[y*w+w-1-x]={t:'o'}; } }
+    // a few empty paved tiles (the "roads" cars use)
+    const free=[]; for(let i=0;i<w*h;i++) if(g[i]===undefined) free.push(i); shuffle(free);
+    const ne=Math.max(2,Math.round(free.length*(n<4?.2:.1))); for(let k=0;k<ne;k++){ const i=free[k]; g[i]=null; const x=i%w,y=(i/w)|0; if(g[y*w+w-1-x]===undefined) g[y*w+w-1-x]=null; }
     for(let i=0;i<w*h;i++) if(g[i]===undefined) g[i]=null;
-    const T={w,h,g,walls}; const placed=[]; const mouths=[];
-    if(n>=6){ const ng=1+(n>=14&&r()<.5?1:0); for(let k=0;k<ng;k++){ for(let t=0;t<40;t++){ const gc=cells[(r()*cells.length)|0], d=(r()*4)|0; const gx=gc%w+D4[d][0], gy=((gc/w)|0)+D4[d][1]; if(!inLot({w,h},gx,gy)) continue; const m=gy*w+gx;
-        const bx=gc%w-D4[d][0], by=((gc/w)|0)-D4[d][1]; if(!inLot({w,h},bx,by)) continue; const gb=by*w+bx;
-        if(g[gc]!==null||g[m]!==null||g[gb]!==null||mouths.includes(m)||mouths.includes(gc)||mouths.includes(gb)) continue; const id=++UID; g[gc]={t:'g',id,q:[],dir:d}; g[gb]={t:'g',id,dir:d,part:true}; g[m]={t:'c',c:0,dir:d,id:++UID,tun:id};
-        if(!drivePath(T,m)){ g[gc]=null; g[gb]=null; g[m]=null; continue; } mouths.push(m); placed.push(m); break; } } }
-    const ci=cells.filter(i=>g[i]===null); cells.length=0; cells.push(...ci);
-    const depth=i=>{ const x=i%w,y=(i/w)|0; let d=Math.min(x,y,w-1-x,h-1-y); for(let j=0;j<w*h;j++){ if(g[j]&&g[j].t==='r'){ d=Math.min(d,Math.abs(j%w-x)+Math.abs(((j/w)|0)-y)-1); } } return d; };
-    cells.sort((a,b)=>(depth(b)+r()*1.6)-(depth(a)+r()*1.6));
-    for(const i of cells){ const opts=[]; for(let d=0;d<4;d++){ g[i]={t:'c',c:0,dir:d,id:0}; const p=drivePath(T,i); if(p) opts.push([d,p.length]); }
-      if(!opts.length){ g[i]=null; continue; }
-      opts.sort((a,b)=>b[1]-a[1]); const pick=r()<.7?opts[0]:opts[(r()*opts.length)|0]; g[i]={t:'c',c:0,dir:pick[0],id:++UID}; placed.push(i); }
-    if(attempt<160&&placed.length<cells.length*.85) continue;
-    const garages=g.filter(c=>c&&c.t==='g'&&c.q); const qn=garages.length*(3+Math.floor(r()*3));
-    let total=placed.length+qn; while(total%3){ const k=placed.findIndex(i=>!mouths.includes(i)); const i=placed.splice(k,1)[0]; g[i]=null; total--; } if(total<9) continue;
+    // reverse construction: cars that leave last are placed first (top rows first)
+    const L={w,h,g,hold:[],cap:CAP}; const placed=[];
+    for(const m of mouths){ g[m]=null; }
+    const order=[]; for(let i=0;i<w*h;i++) if(g[i]===null) order.push(i);
+    const emptyKeep=new Set(free.slice(0,ne).filter(i=>g[i]===null));
+    order.sort((a,b)=>(((a/w)|0)+r()*1.4)-(((b/w)|0)+r()*1.4));
+    for(const m of mouths){ const id=g.find(c=>c&&c.t==='g'&&c.head&&(c.y0+c.len)*w+c.x===m).id; g[m]={t:'c',c:0,id:++UID,tun:id}; if(!isFree(L,m)){ g[m]=null; continue; } placed.push(m); }
+    for(const i of order){ if(mouths.includes(i)||emptyKeep.has(i)) continue; g[i]={t:'c',c:0,id:++UID}; if(!isFree(L,i)){ g[i]=null; continue; } placed.push(i); }
+    if(placed.length<w*h*.45) continue;
+    const gq=garages.length? garages.reduce((a)=>a+0,0):0; const qn=garages.length*(2+Math.floor(r()*3));
+    let total=placed.length+qn; while(total%3){ const k=placed.findIndex(i=>!mouths.includes(i)); g[placed[k]]=null; placed.splice(k,1); total--; }
+    if(total<9) continue;
     const cu=Math.min(colors,Math.floor(total/3)); const pool=[]; for(let t=0;t<total/3;t++){ const c=t%cu; pool.push(c,c,c); } shuffle(pool);
-    placed.forEach(i=>{ g[i].c=pool.pop(); if(n>=4&&!mouths.includes(i)&&r()<Math.min(.3,.1+n*.01)) g[i].hid=true; });
+    placed.forEach(i=>{ g[i].c=pool.pop(); if(n>=3&&!mouths.includes(i)&&r()<Math.min(.28,.1+n*.012)) g[i].hid=true; });
     let gi=0; while(pool.length&&garages.length){ garages[gi%garages.length].q.push(pool.pop()); gi++; }
-    for(let i=0;i<w*h;i++) if(g[i]===undefined) g[i]=null;
-    const L={w,h,g,walls,hold:[],cap:CAP}; const fm=freeMoves(L).length; if(fm<2||fm>Math.max(4,total*.45)) continue;
+    const fm=freeMoves(L).length; if(fm<2) continue;
     if(!solve(L,40000)) continue;
-    if(n>=3&&attempt<150&&!randomFails(L,r)) continue;
+    if(n>=3&&attempt<200&&!randomFails(L,r)) continue;
     return L; }
   return null; }
 
@@ -291,50 +284,41 @@ const dirYaw=d=>[Math.PI,Math.PI/2,0,-Math.PI/2][d]; // 0 up(-z) 1 right(+x) 2 d
 let L=null, level=1, world=null, cars=new Map(), vh=[], bayCount=CAP, dirty=true;
 const W2=()=>({ox:-L.w/2, oz:-L.h/2});
 const cellW=(x,y)=>{ const {ox,oz}=W2(); return [ox+x+.5, oz+y+.5]; };
-function bayPos(k){ const n=L.cap, sp=(L.w+2)/n; const x=(k-(n-1)/2)*sp; return [x, L.h/2+1.95, sp]; }
-function buildWorld(){ if(world){ scene.remove(world); world.traverse(o=>{ if(o.geometry&&!o.userData.keep) o.geometry.dispose(); if(o.material&&o.userData.own) o.material.dispose(); }); }
-  garageBadges=new Map(); world=new THREE.Group(); scene.add(world); const {w,h}=L, {ox,oz}=W2();
+function bayPos(k){ const n=L.cap, sp=(L.w+.3)/n; const x=(k-(n-1)/2)*sp; return [x, L.h/2+1.55, sp]; }
+function buildWorld(){ if(world){ scene.remove(world); world.traverse(o=>{ if(o.geometry&&!o.userData.keep) o.geometry.dispose(); }); }
+  garageBadges=new Map(); world=new THREE.Group(); scene.add(world); const {w,h}=L;
   const add=(geo,mat,x,y,z,shadow=true)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.receiveShadow=true; m.castShadow=shadow; world.add(m); return m; };
-  const RW=w+2, RH=h+2;
-  // outer frame (like the original board rim) + road
-  add(slab(RW+.3,RH+.3,.18,.16,.05),MAT.rim,0,-.06,0,false);
-  { const lg=slab(RW,RH,.14,.05,.02); add(lg,MAT.lane,0,.1,0,false); }
-  const dashes=(x0,z0,x1,z1)=>{ const len=Math.hypot(x1-x0,z1-z0), n=Math.floor(len/.5); for(let i=0;i<n;i++){ const t=(i+.5)/n; const hz=Math.abs(x1-x0)>Math.abs(z1-z0); add(new THREE.BoxGeometry(hz?.18:.035,.008,hz?.035:.18),MAT.lineDim,x0+(x1-x0)*t,.152,z0+(z1-z0)*t,false); } };
-  const rx=w/2+.5, rz=h/2+.5; dashes(-rx+.3,-rz,rx-.3,-rz); dashes(-rx+.3,rz,rx-.3,rz); dashes(-rx,-rz+.3,-rx,rz-.3); dashes(rx,-rz+.3,rx,rz-.3);
-  // lot base (dark grout) + raised paved tiles
-  add(slab(w+.06,h+.06,.1,.1,.03),MAT.grout,0,.1,0,false);
-  const tileG=slab(.9,.9,.1,.14,.04); tileG.userData={}; 
+  // board base = dark grooves between the tiles, slightly wider than the grid
+  add(new THREE.BoxGeometry(w+.5,.2,h+.5),MAT.rim,0,-.02,0,false);
+  add(new THREE.BoxGeometry(w+.2,.06,h+.2),MAT.grout,0,.1,0,false);
+  const tileG=slab(.86,.86,.12,.14,.04);
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const c=L.g[y*w+x]; const [cx,cz]=cellW(x,y);
-    if(c&&c.t==='r'){ add(new THREE.BoxGeometry(1,.04,1),MAT.lane,cx,.17,cz,false); continue; }
-    const t=add(tileG,MAT.tile,cx,.15,cz,false); t.userData.keep=true;
-    if(c&&c.t==='o') addObstacle(add,c.k,cx,cz);
-    if(c&&c.t==='g'&&c.q) addGarage(c,cx,cz); }
-  for(let y=0;y<h;y++){ if(L.g.slice(y*w,y*w+w).every(c=>c&&c.t==='r')){ const [,cz]=cellW(0,y); dashes(ox+.3,cz,ox+w-.3,cz); } }
-  for(let x=0;x<w;x++){ let all=true; for(let y=0;y<h;y++) if(!(L.g[y*w+x]&&L.g[y*w+x].t==='r')) all=false; if(all){ const [cx]=cellW(x,0); dashes(cx,oz+.3,cx,oz+h-.3); } }
-  // kerbs (pink/white) towards roads, hedges between tiles
-  L.walls.forEach(k=>{ const [xs,ys,ds]=k.split(','); const x=+xs,y=+ys,d=+ds; const [cx,cz]=cellW(x,y);
-    const rd=(X,Y)=>!inLot(L,X,Y)||(L.g[Y*w+X]&&L.g[Y*w+X].t==='r'); const toRoad=d===1?(rd(x,y)||rd(x+1,y)):(rd(x,y)||rd(x,y+1));
-    const ex=d===1?cx+.5:cx, ez=d===2?cz+.5:cz;
-    if(toRoad){ add(slab(d===1?.12:.98,d===1?.98:.12,.05,.2,.03),MAT.kerbW,ex,.2,ez); }
-    else { add(slab(d===1?.18:.96,d===1?.96:.18,.08,.32,.07),MAT.hedge,ex,.2,ez); } });
-  // holder: framed slot bar below the ring road
-  const [,bz,sp]=bayPos(0); const bw=sp*L.cap+.16;
-  add(slab(bw+.22,1.24,.32,.12,.05),MAT.frame,0,.0,bz,false); add(slab(bw,1.04,.24,.12,.05),MAT.bay,0,.04,bz,false);
-  for(let k=1;k<L.cap;k++){ const x=(k-L.cap/2)*sp; add(new THREE.BoxGeometry(.03,.02,.78),MAT.frame,x,.17,bz,false); }
-  if(L.cap>CAP){ const [x]=bayPos(L.cap-1); add(new THREE.BoxGeometry(sp*.86,.012,.84),MAT.blossom,x,.185,bz,false); }
+    if(c&&c.t==='g') continue;
+    const t=add(tileG,MAT.tile,cx,.13,cz,false); t.userData.keep=true;
+    if(c&&c.t==='o') addObstacle(add,'planter',cx,cz); }
+  L.g.forEach(c=>{ if(c&&c.t==='g'&&c.head) addGarage(c); });
+  // exit lane under the board and the parking strip
+  add(new THREE.BoxGeometry(w+.5,.08,.62),MAT.grout,0,.05,h/2+.56,false);
+  const [,bz,sp]=bayPos(0); const bw=sp*L.cap+.12;
+  add(slab(bw+.24,1.2,.3,.12,.05),MAT.frame,0,.0,bz,false); add(slab(bw,1.0,.22,.12,.05),MAT.bay,0,.04,bz,false);
+  for(let k=1;k<L.cap;k++){ const x=(k-L.cap/2)*sp; add(new THREE.BoxGeometry(.03,.02,.76),MAT.frame,x,.17,bz,false); }
+  if(L.cap>CAP){ const [x]=bayPos(L.cap-1); add(new THREE.BoxGeometry(sp*.86,.012,.8),MAT.blossom,x,.168,bz,false); }
   fitCamera(); dirty=true; }
-function addGarage(c,x,z){ const [dx,dz]=D4[c.dir]; const grp=new THREE.Group(); grp.position.set(x-dx*.5,.2,z-dz*.5); grp.rotation.y=dirYaw(c.dir); world.add(grp);
-  const mat=GAR[(garageBadges.size)%GAR.length]; const arch=new THREE.Shape(); arch.moveTo(-.45,0); arch.lineTo(-.45,.3); arch.absarc(0,.3,.45,Math.PI,0,true); arch.lineTo(.45,0); arch.closePath();
-  const tube=new THREE.ExtrudeGeometry(arch,{depth:1.86,bevelEnabled:true,bevelSize:.03,bevelThickness:.03,bevelSegments:3,curveSegments:20}); tube.translate(0,0,-.93);
+function addGarage(c){ const {w}=L; const [cx,czTop]=cellW(c.x,c.y0); const len=c.len; const zMid=czTop+(len-1)/2; const grp=new THREE.Group(); grp.position.set(cx,.12,zMid); world.add(grp);
+  const mat=GAR[garageBadges.size%GAR.length]; const arch=new THREE.Shape(); arch.moveTo(-.44,0); arch.lineTo(-.44,.26); arch.absarc(0,.26,.44,Math.PI,0,true); arch.lineTo(.44,0); arch.closePath();
+  const L2=len-.08; const tube=new THREE.ExtrudeGeometry(arch,{depth:L2,bevelEnabled:true,bevelSize:.03,bevelThickness:.03,bevelSegments:3,curveSegments:20}); tube.translate(0,0,-L2/2);
   const m=new THREE.Mesh(tube,mat); m.castShadow=true; m.receiveShadow=true; grp.add(m);
-  for(let k=0;k<6;k++){ const rib=new THREE.Mesh(new THREE.TorusGeometry(.47,.02,6,28,Math.PI),GARRIB); rib.position.set(0,.3,-.8+k*.32); grp.add(rib); }
-  const fr=new THREE.Shape(); fr.moveTo(-.4,0); fr.lineTo(-.4,.28); fr.absarc(0,.28,.4,Math.PI,0,true); fr.lineTo(.4,0); fr.closePath(); const hole=new THREE.Path(); hole.moveTo(-.3,0); hole.lineTo(-.3,.26); hole.absarc(0,.26,.3,Math.PI,0,true); hole.lineTo(.3,0); hole.closePath(); fr.holes.push(hole);
-  const frame=new THREE.Mesh(new THREE.ExtrudeGeometry(fr,{depth:.06,bevelEnabled:false,curveSegments:16}),MAT.frameV); frame.position.set(0,0,.93); grp.add(frame);
-  const ms=new THREE.Shape(); ms.moveTo(-.3,0); ms.lineTo(-.3,.26); ms.absarc(0,.26,.3,Math.PI,0,true); ms.lineTo(.3,0); ms.closePath(); const mouth=new THREE.Mesh(new THREE.ShapeGeometry(ms,16),MAT.dark); mouth.position.set(0,0,.94); grp.add(mouth);
-  const bm=new THREE.SpriteMaterial({map:badgeTex(c.q.length),depthTest:false}); const sp=new THREE.Sprite(bm); sp.scale.set(.46,.35,1); sp.position.set(0,.95,.75); sp.renderOrder=10; grp.add(sp);
+  for(let k=0;k<Math.round(len*3);k++){ const rib=new THREE.Mesh(new THREE.TorusGeometry(.455,.018,6,28,Math.PI),GARRIB); rib.position.set(0,.26,-L2/2+.15+k*(L2-.3)/Math.max(1,Math.round(len*3)-1)); grp.add(rib); }
+  // number cap at the top end
+  const cap=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,.16,28,1,false,0,Math.PI),MAT.frameV); cap.rotation.z=Math.PI/2; cap.rotation.y=Math.PI/2; cap.position.set(0,.26,-L2/2+.08); grp.add(cap);
+  const bm=new THREE.SpriteMaterial({map:badgeTex(c.q.length),depthTest:false}); const sp=new THREE.Sprite(bm); sp.scale.set(.5,.38,1); sp.position.set(0,.85,-L2/2+.12); sp.renderOrder=10; grp.add(sp);
+  // opening at the bottom end
+  const fr=new THREE.Shape(); fr.moveTo(-.42,0); fr.lineTo(-.42,.26); fr.absarc(0,.26,.42,Math.PI,0,true); fr.lineTo(.42,0); fr.closePath(); const hole=new THREE.Path(); hole.moveTo(-.32,0); hole.lineTo(-.32,.24); hole.absarc(0,.24,.32,Math.PI,0,true); hole.lineTo(.32,0); hole.closePath(); fr.holes.push(hole);
+  const frame=new THREE.Mesh(new THREE.ExtrudeGeometry(fr,{depth:.06,bevelEnabled:false,curveSegments:16}),MAT.frameV); frame.position.set(0,0,L2/2-.02); grp.add(frame);
+  const ms=new THREE.Shape(); ms.moveTo(-.32,0); ms.lineTo(-.32,.24); ms.absarc(0,.24,.32,Math.PI,0,true); ms.lineTo(.32,0); ms.closePath(); const mouth=new THREE.Mesh(new THREE.ShapeGeometry(ms,16),MAT.dark); mouth.position.set(0,.001,L2/2+.045); grp.add(mouth);
   garageBadges.set(c.id,{sp,n:c.q.length}); }
 let garageBadges=new Map();
-function updGarages(){ L.g.forEach(c=>{ if(c&&c.t==='g'&&c.q){ const b=garageBadges.get(c.id); if(b&&b.n!==c.q.length){ b.n=c.q.length; b.sp.material.map.dispose(); b.sp.material.map=badgeTex(c.q.length); b.sp.material.needsUpdate=true; dirty=true; } } }); }
+function updGarages(){ L.g.forEach(c=>{ if(c&&c.t==='g'&&c.head){ const b=garageBadges.get(c.id); if(b&&b.n!==c.q.length){ b.n=c.q.length; b.sp.material.map.dispose(); b.sp.material.map=badgeTex(c.q.length); b.sp.material.needsUpdate=true; dirty=true; } } }); }
 function addObstacle(add,k,x,z){
   if(k==='cone'){ for(const [dx,dz] of [[0,0]]){ add(new THREE.BoxGeometry(.36,.04,.36),MAT.cone,x+dx,.17,z+dz); const c=add(new THREE.ConeGeometry(.15,.42,18),MAT.cone,x+dx,.4,z+dz); add(new THREE.CylinderGeometry(.095,.115,.07,18),MAT.white,x+dx,.36,z+dz); } }
   else if(k==='barrier'){ add(new THREE.BoxGeometry(.8,.18,.08),MAT.barrier,x,.42,z); for(const s of [-1,1]){ add(new THREE.BoxGeometry(.05,.32,.05),MAT.white,x+s*.32,.3,z); add(new THREE.BoxGeometry(.16,.04,.24),MAT.dark,x+s*.32,.16,z); } }
@@ -343,7 +327,7 @@ function addObstacle(add,k,x,z){
 function addTree(add,x,z,mat,s){ add(new THREE.CylinderGeometry(.05*s,.07*s,.5*s,8),MAT.trunk,x,.14+.25*s,z); add(new THREE.SphereGeometry(.3*s,16,12),mat,x,.14+.65*s,z); add(new THREE.SphereGeometry(.22*s,14,10),mat,x+.15*s,.14+.82*s,z+.08*s); add(new THREE.SphereGeometry(.2*s,14,10),mat,x-.16*s,.14+.78*s,z-.06*s); }
 function fitCamera(){ const skyH=Math.round(Math.min(190,innerHeight*.19)); document.documentElement.style.setProperty('--skyH',skyH+'px'); const top=skyH-6, bottom=118; const W=innerWidth, H=innerHeight;
   renderer.setSize(W,H,false); canvas.style.width=W+'px'; canvas.style.height=H+'px'; camera.aspect=W/H; camera.clearViewOffset();
-  const el=THREE.MathUtils.degToRad(72); const minZ=-L.h/2-1.15, maxZ=L.h/2+2.6, halfW=L.w/2+1.15;
+  const el=THREE.MathUtils.degToRad(70); const minZ=-L.h/2-.3, maxZ=L.h/2+2.2, halfW=L.w/2+.28;
   const cz=(minZ+maxZ)/2; const corners=[]; for(const x of [-halfW,halfW]) for(const z of [minZ,maxZ]) for(const y of [0,.6]) corners.push(new THREE.Vector3(x,y,z));
   const box=d=>{ camera.position.set(0,Math.sin(el)*d,cz+Math.cos(el)*d); camera.lookAt(0,0,cz); camera.updateMatrixWorld(); camera.updateProjectionMatrix(); let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; corners.forEach(c=>{ const v=c.clone().project(camera); x0=Math.min(x0,v.x); x1=Math.max(x1,v.x); y0=Math.min(y0,v.y); y1=Math.max(y1,v.y); }); return {x0,x1,y0,y1}; };
   const availH=(H-top-bottom)/H*2*.99, availW=2*1.0; let lo=2,hi=80; for(let k=0;k<40;k++){ const mid=(lo+hi)/2, b=box(mid); if(b.x1-b.x0<=availW&&b.y1-b.y0<=availH) hi=mid; else lo=mid; }
@@ -353,7 +337,7 @@ function fitCamera(){ const skyH=Math.round(Math.min(190,innerHeight*.19)); docu
 
 /* ======================= CARS IN WORLD ======================= */
 function spawnLotCars(){ cars.forEach(o=>scene.remove(o.mesh)); cars=new Map(); vh=[];
-  garageBadges=garageBadges; L.g.forEach((c,i)=>{ if(!c||c.t!=='c') return; const m=makeCar(c.c,c.hid); const [x,z]=cellW(i%L.w,(i/L.w)|0); m.position.set(x,.29,z); m.rotation.y=dirYaw(c.dir); scene.add(m); cars.set(c.id,{id:c.id,col:c.c,mesh:m,st:'lot',cell:i}); });
+  garageBadges=garageBadges; L.g.forEach((c,i)=>{ if(!c||c.t!=='c') return; const m=makeCar(c.c,c.hid); const [x,z]=cellW(i%L.w,(i/L.w)|0); m.position.set(x,.27,z); m.rotation.y=0; scene.add(m); cars.set(c.id,{id:c.id,col:c.c,mesh:m,st:'lot',cell:i}); });
   L.hold.forEach((col,k)=>{ const id='h'+(++UID); const m=makeCar(col); const [x,z]=bayPos(k); m.position.set(x,.19,z); m.rotation.y=0; m.scale.setScalar(.92); scene.add(m); cars.set(id,{id,col,mesh:m,st:'bay',bay:k}); vh.push(id); });
   refreshEyes(); }
 function refreshEyes(){ cars.forEach(o=>{ if(o.st!=='lot') { o.mesh.userData.face.material=FACE_OPEN; return; } const c=L.g[o.cell]; const free=c&&isFree(L,o.cell); o.free=free;
@@ -379,8 +363,8 @@ function tapAt(px,py){ if(!L||ended||!$('title').hidden) return; ac();
   if(!path){ best.shake=1; sfx.honk(); buzz(25); dirty=true; return; }
   hist.push(clone(L)); const col=c.c; let idx=-1; vh.forEach((id,k)=>{ const q=cars.get(id); if(q&&q.col===col&&q.st!=='leave') idx=k; }); idx=idx<0?vh.length:idx+1;
   const r=take(L,i); vh.splice(idx,0,best.id); best.st='drive'; inFlight++;
-  if(r.spawned){ const sc=r.spawned; const m=makeCar(sc.c,false); const [x,z]=cellW(i%L.w,(i/L.w)|0); const [dx,dz]=[D4[sc.dir][0],D4[sc.dir][1]]; m.position.set(x-dx*.9,.29,z-dz*.9); m.rotation.y=dirYaw(sc.dir); scene.add(m); const no={id:sc.id,col:sc.c,mesh:m,st:'lot',cell:i,enter:{x0:x-dx*.9,z0:z-dz*.9,x1:x,z1:z,t:0}}; cars.set(sc.id,no); }
-  const last=path[path.length-1]; const route=roadRoute(last); const pts=[...path,...route.slice(1)].map(([x,y])=>cellW(x,y));
+  if(r.spawned){ const sc=r.spawned; const m=makeCar(sc.c,false); const [x,z]=cellW(i%L.w,(i/L.w)|0); const dx=0,dz=1; m.position.set(x,.27,z-.9); m.rotation.y=0; scene.add(m); const no={id:sc.id,col:sc.c,mesh:m,st:'lot',cell:i,enter:{x0:x,z0:z-.9,x1:x,z1:z,t:0}}; cars.set(sc.id,no); }
+  const pts=path.map(([x,y])=>cellW(x,y));
   best.pts=pts; best.pi=0; best.sp=0; best.bay=idx; layoutBays(); sfx.go(); buzz(10);
   if(r.lose) pendingEnd='lose'; else if(won(L)) pendingEnd='win'; refreshEyes(); updBoost(); }
 function arrive(o){ o.st='bay'; inFlight--; sfx.park(); const p=o.mesh.position; burstWorld(p.x,.4,p.z,6,{cols:['#fff','#ffd1ec'],speed:2.5,size:4});
@@ -421,12 +405,12 @@ function frame(t){ const dt=Math.min(.04,(t-last)/1000); last=t; let anim=false;
     if(o.st==='drive'){ anim=true; o.sp=Math.min(speed,o.sp+speed*dt*5); let move=o.sp*dt;
       if(o.pi>=o.pts.length&&!o.fin){ const [bx,bz]=bayPos(o.bay); o.fin={x0:m.position.x,z0:m.position.z,t:0}; }
       if(o.fin){ const f=o.fin; f.t=Math.min(1,f.t+dt/0.5); const e=f.t<.5?2*f.t*f.t:1-Math.pow(-2*f.t+2,2)/2; const [bx,bz]=bayPos(o.bay);
-        const midZ=L.h/2+.5; // drive along the lane, then turn into the bay facing the camera
+        const midZ=L.h/2+.56; // exit lane under the board, then into the bay
         const x=f.x0+(bx-f.x0)*Math.min(1,e*1.6), z=f.z0+(midZ-f.z0)*Math.min(1,e*1.6)+(bz-midZ)*Math.max(0,(e-.4)/.6);
         const nx=x-m.position.x, nz=z-m.position.z; if(Math.hypot(nx,nz)>.002) turnTo(m,Math.atan2(nx,nz),dt*14); m.position.x=x; m.position.z=z; m.position.y=.19+(.21-.19)*(1-e); m.scale.setScalar(1-.08*e);
         if(f.t>=1){ m.rotation.y=0; o.fin=null; arrive(o); } }
       else { while(move>0&&o.pi<o.pts.length){ const [tx,tz]=o.pts[o.pi]; const dx=tx-m.position.x, dz=tz-m.position.z, d=Math.hypot(dx,dz); if(d<.001){ o.pi++; continue; }
-          turnTo(m,Math.atan2(dx,dz),dt*12); m.position.y+=(.16-m.position.y)*Math.min(1,dt*8); const k=Math.min(1,move/d); m.position.x+=dx*k; m.position.z+=dz*k; move-=Math.min(move,d); if(k>=1) o.pi++; }
+          turnTo(m,Math.atan2(dx,dz),dt*12); m.position.y+=(.27-m.position.y)*Math.min(1,dt*8); const k=Math.min(1,move/d); m.position.x+=dx*k; m.position.z+=dz*k; move-=Math.min(move,d); if(k>=1) o.pi++; }
         inner.position.y=Math.abs(Math.sin(t/70))*.012; if(Math.random()<.4) puffWorld(m); } }
     else if(o.st==='bay'&&o.tween){ anim=true; const tw=o.tween; tw.t=Math.min(1,tw.t+dt*5); const e=1-Math.pow(1-tw.t,3); m.position.x=tw.x0+(tw.x1-tw.x0)*e; m.position.z=tw.z0+(tw.z1-tw.z0)*e; if(tw.t>=1) o.tween=null; }
     else if(o.st==='leave'){ anim=true; o.lt+=dt; m.position.y=.19+Math.sin(Math.min(1,o.lt/.45)*Math.PI)*.5; m.rotation.y+=dt*10; m.scale.setScalar(.92+o.lt*.6); } });
