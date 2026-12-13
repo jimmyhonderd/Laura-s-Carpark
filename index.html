@@ -187,7 +187,7 @@ const buzz=ms=>{ try{ navigator.vibrate&&navigator.vibrate(ms); }catch(_){ } };
 
 /* ======================= THREE SETUP ======================= */
 const canvas=$('gl');
-const renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'});
+let renderer; try{ renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,powerPreference:'high-performance'}); }catch(e){ $('loading').innerHTML='<div style="max-width:300px;text-align:center;line-height:1.5;padding:20px">This viewer does not allow 3D graphics (WebGL).<br><br>Open CarMatch in Chrome or Safari, or via the installed app.</div>'; throw e; }
 renderer.setPixelRatio(Math.min(2,devicePixelRatio||1)); renderer.outputColorSpace=THREE.SRGBColorSpace; renderer.toneMapping=THREE.NoToneMapping;
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene();
