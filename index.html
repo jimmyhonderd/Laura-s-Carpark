@@ -143,13 +143,13 @@ function solve(L0,limit){ const seen=new Set(); let nodes=0; const path=[];
 function randomFails(L0,r){ for(let t=0;t<8;t++){ const L=clone(L0); let ok=true; while(!won(L)){ const m=freeMoves(L); if(!m.length){ ok=false; break; } if(take(L,m[(r()*m.length)|0]).lose){ ok=false; break; } } if(ok) return false; } return true; }
 function gen(n){
   for(let attempt=0;attempt<300;attempt++){ const r=rng(n*9973+attempt*7919+17);
-    const w=n<3?5:7, h=n<3?6:Math.min(9,6+Math.floor(r()*(1.5+n/6)));
+    const w=7, h=Math.min(9,6+Math.floor(r()*(1.5+n/6)));
     const colors=Math.min(9,3+Math.floor((n-1)/3)); const g=new Array(w*h).fill(undefined); const shuffle=a=>{ for(let i=a.length-1;i>0;i--){ const j=(r()*(i+1))|0; [a[i],a[j]]=[a[j],a[i]]; } return a; };
     const mouths=[]; const garages=[];
     // garages: vertical tubes, opening downward, placed symmetrically like the original (outer columns are often full-height)
     const addG=(x,y0,len)=>{ const m=(y0+len)*w+x; if(y0+len>=h) return false; for(let y=y0;y<=y0+len;y++) if(g[y*w+x]!==undefined) return false; const id=++UID; const G={t:'g',id,q:[],len,head:true,x,y0};
       g[y0*w+x]=G; for(let y=y0+1;y<y0+len;y++) g[y*w+x]={t:'g',id,len}; g[m]={t:'c',c:0,id:++UID,tun:id}; mouths.push(m); garages.push(G); return true; };
-    if(n>=4){ const pairs=Math.min(3,1+Math.floor(r()*(n/7))); const cols=shuffle([0,1,2]).slice(0,pairs);
+    if(true){ const pairs=Math.min(3,1+Math.floor(r()*(1+n/7))); const cols=shuffle([0,1,2]).slice(0,pairs);
       for(const x of cols){ const len=x===0&&r()<.6?h-2:2+Math.floor(r()*Math.min(4,h-4)); const y0=x===0?0:Math.floor(r()*(h-len-1)); if(addG(x,y0,len)) addG(w-1-x,y0,len); } }
     if(n>=6&&r()<.5){ const y=1+Math.floor(r()*(h-3)); const x=1+Math.floor(r()*2); if(g[y*w+x]===undefined&&g[y*w+w-1-x]===undefined){ g[y*w+x]={t:'o'}; g[y*w+w-1-x]={t:'o'}; } }
     // a few empty paved tiles (the "roads" cars use)
@@ -169,7 +169,7 @@ function gen(n){
     let total=placed.length+qn; while(total%3){ const k=placed.findIndex(i=>!mouths.includes(i)); g[placed[k]]=null; placed.splice(k,1); total--; }
     if(total<9) continue;
     const cu=Math.min(colors,Math.floor(total/3)); const pool=[]; for(let t=0;t<total/3;t++){ const c=t%cu; pool.push(c,c,c); } shuffle(pool);
-    placed.forEach(i=>{ g[i].c=pool.pop(); if(n>=3&&!mouths.includes(i)&&r()<Math.min(.28,.1+n*.012)) g[i].hid=true; });
+    placed.forEach(i=>{ g[i].c=pool.pop(); if(!mouths.includes(i)&&r()<Math.min(.28,.12+n*.01)) g[i].hid=true; });
     let gi=0; while(pool.length&&garages.length){ garages[gi%garages.length].q.push(pool.pop()); gi++; }
     const fm=freeMoves(L).length; if(fm<2) continue;
     if(!solve(L,40000)) continue;
@@ -192,7 +192,7 @@ renderer.setPixelRatio(Math.min(2,devicePixelRatio||1)); renderer.outputColorSpa
 renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene();
 const pmrem=new THREE.PMREMGenerator(renderer); scene.environment=pmrem.fromScene(new RoomEnvironment(),0.04).texture;
-const camera=new THREE.PerspectiveCamera(32,1,0.1,200);
+const camera=new THREE.OrthographicCamera(-5,5,5,-5,0.1,200);
 scene.add(new THREE.HemisphereLight(0xfff4e6,0x8a7aa8,.95));
 const sun=new THREE.DirectionalLight(0xffe8cc,2.4); sun.castShadow=true; sun.shadow.mapSize.set(1536,1536); sun.shadow.bias=-0.0006; sun.shadow.normalBias=0.02; scene.add(sun); scene.add(sun.target);
 
@@ -203,11 +203,11 @@ const MAT={ dark:M({color:0x2a2433,roughness:.6,metalness:.1}), glass:M({color:0
   chrome:M({color:0xe8e6f0,roughness:.15,metalness:1}), road:M({color:0x4b4459,roughness:.9}), lot:M({color:0xf3e7f1,roughness:.8}), line:M({color:0xffffff,roughness:.6}), walk:M({color:0xfbf3f8,roughness:.85}),
   kerbP:M({color:0xff6fb5,roughness:.5}), kerbW:M({color:0xffffff,roughness:.5}), hedge:M({color:0x4fc57a,roughness:.8}), cone:M({color:0xff7a1f,roughness:.45}), bay:M({color:0xe9daf2,roughness:.8}),
   leaf:M({color:0x5bd38a,roughness:.75}), blossom:M({color:0xff9fd2,roughness:.7}), trunk:M({color:0x9a6a4a,roughness:.9}), pot:M({color:0xffffff,roughness:.4}), dash:M({color:0xffe27a,roughness:.6}) };
-function paveTex(){ const c=document.createElement('canvas'); c.width=c.height=512; const g=c.getContext('2d'); g.fillStyle='#8f7a86'; g.fillRect(0,0,512,512);
-  let sd=11; const R=()=>{ sd=(sd*16807)%2147483647; return sd/2147483647; };
-  for(let y=0;y<7;y++) for(let x=0;x<7;x++){ const cx=x*74+(y%2)*37+(R()-.5)*8, cy=y*74+(R()-.5)*8, rx=31+R()*5, ry=29+R()*5, a=R()*1.2;
-    const gr=g.createRadialGradient(cx-10,cy-12,4,cx,cy,rx+4); const hue=14+R()*20, lig=72+R()*10; gr.addColorStop(0,`hsl(${hue},38%,${lig+8}%)`); gr.addColorStop(.7,`hsl(${hue},30%,${lig}%)`); gr.addColorStop(1,`hsl(${hue},22%,${lig-16}%)`);
-    g.fillStyle=gr; g.beginPath(); g.ellipse(cx,cy,rx,ry,a,0,7); g.fill(); for(const [ox] of [[512],[-512]]){ g.beginPath(); g.ellipse(cx+ox,cy,rx,ry,a,0,7); g.fill(); } }
+function paveTex(){ const c=document.createElement('canvas'); c.width=c.height=512; const g=c.getContext('2d'); g.fillStyle='#b9a39a'; g.fillRect(0,0,512,512);
+  let sd=11; const R=()=>{ sd=(sd*16807)%2147483647; return sd/2147483647; }; const N=9, S=512/N;
+  for(let y=0;y<N;y++) for(let x=0;x<N+1;x++){ const cx=x*S+(y%2)*S/2+(R()-.5)*6, cy=y*S+S/2+(R()-.5)*6, rx=S*.44+R()*3, ry=S*.4+R()*3, a=R()*.8;
+    const gr=g.createRadialGradient(cx-6,cy-7,2,cx,cy,rx+2); const lig=86+R()*6; gr.addColorStop(0,`hsl(28,40%,${lig+6}%)`); gr.addColorStop(.75,`hsl(26,30%,${lig}%)`); gr.addColorStop(1,`hsl(24,20%,${lig-12}%)`);
+    g.fillStyle=gr; for(const ox of [0,-512]){ g.beginPath(); g.ellipse(cx+ox,cy,rx,ry,a,0,7); g.fill(); } }
   const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.wrapS=t.wrapT=THREE.RepeatWrapping; t.anisotropy=4; return t; }
 const BODY=COLORS.map(c=>new THREE.MeshPhysicalMaterial({color:new THREE.Color(c),roughness:.28,metalness:.15,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:1.3}));
 function grilleTex(){ const c=document.createElement('canvas'); c.width=512; c.height=160; const g=c.getContext('2d');
@@ -246,7 +246,7 @@ MAT.kerbP=M({color:0xd9d2e2,roughness:.6}); MAT.kerbW=M({color:0xf4f0f8,roughnes
 MAT.glassL=new THREE.MeshPhysicalMaterial({color:0x3f86c9,roughness:.06,metalness:.35,clearcoat:1,envMapIntensity:1.5});
 MAT.rimW=M({color:0xd8d8e4,roughness:.2,metalness:.9}); MAT.tyre=M({color:0x1a171f,roughness:.8});
 const GAR=[0x2f8bff,0xff7a1a,0x2fbf5a,0x9a55ff].map(c=>new THREE.MeshPhysicalMaterial({color:c,roughness:.3,clearcoat:.8,clearcoatRoughness:.15})); const GARRIB=M({color:0xffffff,roughness:.3,transparent:true,opacity:.35});
-{ const t=paveTex(); t.repeat.set(.42,.42); MAT.tile=M({map:t,color:0xf3dcc8,roughness:.75}); const t2=paveTex(); t2.repeat.set(.45,.45); MAT.lane=M({map:t2,color:0x7a6d8c,roughness:.85}); }
+{ const t=paveTex(); t.repeat.set(.9,.9); MAT.tile=M({map:t,color:0xffffff,roughness:.75}); const t2=paveTex(); t2.repeat.set(.45,.45); MAT.lane=M({map:t2,color:0x7a6d8c,roughness:.85}); }
 
 /* ---- car geometry (Countryman-style compact crossover) ---- */
 function rrShape(w,l,r){ const s=new THREE.Shape(), x=-w/2, y=-l/2; s.moveTo(x+r,y); s.lineTo(x+w-r,y); s.quadraticCurveTo(x+w,y,x+w,y+r); s.lineTo(x+w,y+l-r); s.quadraticCurveTo(x+w,y+l,x+w-r,y+l); s.lineTo(x+r,y+l); s.quadraticCurveTo(x,y+l,x,y+l-r); s.lineTo(x,y+r); s.quadraticCurveTo(x,y,x+r,y); return s; }
@@ -298,7 +298,7 @@ function buildWorld(){ if(world){ scene.remove(world); world.traverse(o=>{ if(o.
     if(c&&c.t==='o') addObstacle(add,'planter',cx,cz); }
   L.g.forEach(c=>{ if(c&&c.t==='g'&&c.head) addGarage(c); });
   // exit lane under the board and the parking strip
-  add(new THREE.BoxGeometry(w+.5,.08,.62),MAT.grout,0,.05,h/2+.56,false);
+  add(new THREE.BoxGeometry(w+.5,.2,.7),MAT.rim,0,-.02,h/2+.55,false);
   const [,bz,sp]=bayPos(0); const bw=sp*L.cap+.12;
   add(slab(bw+.24,1.2,.3,.12,.05),MAT.frame,0,.0,bz,false); add(slab(bw,1.0,.22,.12,.05),MAT.bay,0,.04,bz,false);
   for(let k=1;k<L.cap;k++){ const x=(k-L.cap/2)*sp; add(new THREE.BoxGeometry(.03,.02,.76),MAT.frame,x,.17,bz,false); }
@@ -326,14 +326,13 @@ function addObstacle(add,k,x,z){
   else { addTree(add,x,z,MAT.blossom,.85); } }
 function addTree(add,x,z,mat,s){ add(new THREE.CylinderGeometry(.05*s,.07*s,.5*s,8),MAT.trunk,x,.14+.25*s,z); add(new THREE.SphereGeometry(.3*s,16,12),mat,x,.14+.65*s,z); add(new THREE.SphereGeometry(.22*s,14,10),mat,x+.15*s,.14+.82*s,z+.08*s); add(new THREE.SphereGeometry(.2*s,14,10),mat,x-.16*s,.14+.78*s,z-.06*s); }
 function fitCamera(){ const skyH=Math.round(Math.min(190,innerHeight*.19)); document.documentElement.style.setProperty('--skyH',skyH+'px'); const top=skyH-6, bottom=118; const W=innerWidth, H=innerHeight;
-  renderer.setSize(W,H,false); canvas.style.width=W+'px'; canvas.style.height=H+'px'; camera.aspect=W/H; camera.clearViewOffset();
-  const el=THREE.MathUtils.degToRad(70); const minZ=-L.h/2-.3, maxZ=L.h/2+2.2, halfW=L.w/2+.28;
-  const cz=(minZ+maxZ)/2; const corners=[]; for(const x of [-halfW,halfW]) for(const z of [minZ,maxZ]) for(const y of [0,.6]) corners.push(new THREE.Vector3(x,y,z));
-  const box=d=>{ camera.position.set(0,Math.sin(el)*d,cz+Math.cos(el)*d); camera.lookAt(0,0,cz); camera.updateMatrixWorld(); camera.updateProjectionMatrix(); let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9; corners.forEach(c=>{ const v=c.clone().project(camera); x0=Math.min(x0,v.x); x1=Math.max(x1,v.x); y0=Math.min(y0,v.y); y1=Math.max(y1,v.y); }); return {x0,x1,y0,y1}; };
-  const availH=(H-top-bottom)/H*2*.99, availW=2*1.0; let lo=2,hi=80; for(let k=0;k<40;k++){ const mid=(lo+hi)/2, b=box(mid); if(b.x1-b.x0<=availW&&b.y1-b.y0<=availH) hi=mid; else lo=mid; }
-  const b=box(hi); const midY=(b.y0+b.y1)/2; const targetMid=1-2*((top+(H-top-bottom)/2)/H); const shiftPx=(midY-targetMid)/2*H;
-  camera.setViewOffset(W,H,0,-shiftPx,W,H); camera.updateProjectionMatrix();
-  sun.position.set(-4,10,3+cz); sun.target.position.set(0,0,cz); const S=Math.max(L.w,L.h)+4; Object.assign(sun.shadow.camera,{left:-S,right:S,top:S,bottom:-S,near:1,far:30}); sun.shadow.camera.updateProjectionMatrix(); dirty=true; }
+  renderer.setSize(W,H,false); canvas.style.width=W+'px'; canvas.style.height=H+'px';
+  const el=THREE.MathUtils.degToRad(64); const minZ=-L.h/2-.28, maxZ=L.h/2+2.15, halfW=L.w/2+.27, cz=(minZ+maxZ)/2;
+  const depth=(maxZ-minZ)*Math.sin(el)+.5; const availH=H-top-bottom; const scale=Math.min(W/(halfW*2), availH/depth); // px per world unit
+  const vw=W/scale, vh=H/scale; const d=30; camera.position.set(0,Math.sin(el)*d,cz+Math.cos(el)*d); camera.lookAt(0,0,cz);
+  const off=((top+availH/2)-H/2)/scale; // shift so the board sits between the bars
+  camera.left=-vw/2; camera.right=vw/2; camera.top=vh/2+off; camera.bottom=-vh/2+off; camera.near=.1; camera.far=100; camera.updateProjectionMatrix();
+  sun.position.set(-4,10,3+cz); sun.target.position.set(0,0,cz); const S=Math.max(L.w,L.h)+3; Object.assign(sun.shadow.camera,{left:-S,right:S,top:S,bottom:-S,near:1,far:30}); sun.shadow.camera.updateProjectionMatrix(); dirty=true; }
 
 /* ======================= CARS IN WORLD ======================= */
 function spawnLotCars(){ cars.forEach(o=>scene.remove(o.mesh)); cars=new Map(); vh=[];
