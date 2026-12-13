@@ -1,4 +1,4 @@
-# CarMatch
+# Laura's Carpark
 
 Tap a car with a free side to park it; three of the same colour disappear. Don't let the parking spots fill up. Cute, colourful, always-solvable levels (every level is checked by a solver), boosters (undo, magnet, extra spot, shuffle), offline PWA.
 

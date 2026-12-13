@@ -1,13 +1,13 @@
 {
   "id": "/CarMatch/",
-  "name": "CarMatch",
-  "short_name": "CarMatch",
+  "name": "Laura's Carpark",
+  "short_name": "Carpark",
   "description": "Tap, park and match three cute cars of the same colour.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "fullscreen",
   "orientation": "portrait",
-  "background_color": "#4a4262",
+  "background_color": "#231f44",
   "theme_color": "#46b4f0",
   "lang": "en",
   "icons": [
