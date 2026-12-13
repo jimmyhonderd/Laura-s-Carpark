@@ -202,7 +202,8 @@ function gen(n){ const W=7, DN=[0,1], RT=[1,0], LT=[-1,0]; const type=typeFor(n)
     else { init(ri(9,11)); for(let y=0;y<h-2;y++){ const k=Math.min(2,Math.floor(y*3/(h-2))); rect(0,y,k-1,y,'p'); rect(7-k,y,6,y,'p'); rect(k,y,6-k,y,'c'); } rect(0,h-2,1,h-1,'p'); rect(5,h-2,6,h-1,'p');
       G(3,0,ri(2,3),DN); G(0,h-4,2,RT); if(ch(.7)) G(6,h-4,2,LT); rect(2,h-6,4,h-5,ch(.6)?'q':'c'); if(ch(.5)){ set(0,0,'q'); set(6,0,'q'); } if(ch(.5)) set(3,h-3,'.'); }
     // a side road now and then: cars queue up outside the board and drive in from the edge
-    if(n>=3&&ch(type==='plaza'||type==='rooms'||type==='stairs'?.75:.45)){ for(let t=0;t<8;t++){ const sx=ch(.5)?0:W-1, y=ri(3,h-2), d=sx===0?RT:LT; if(GS.some(q=>{ for(let k=0;k<=q.len;k++){ const qx=q.x+q.dx*k, qy=q.y+q.dy*k; if(qy===y&&(qx===sx||qx===sx+d[0])) return true; } return false; })) continue; GS.push({x:sx,y,len:1,dx:d[0],dy:0,road:true}); break; } }
+    if(n>=3){ const k=r(), nr=k<.45?0:k<.8?1:2; const both=ch(.6); let side=ch(.5)?0:W-1;
+      for(let a=0;a<nr;a++){ for(let t=0;t<10;t++){ const sx=side, y=ri(1,h-2), d=sx===0?RT:LT; if(GS.some(q=>{ for(let k2=0;k2<=q.len;k2++){ const qx=q.x+q.dx*k2, qy=q.y+q.dy*k2; if(Math.abs(qy-y)<=(q.road?1:0)&&(qx===sx||qx===sx+d[0])) return true; } return false; })) continue; GS.push({x:sx,y,len:1,dx:d[0],dy:0,road:true}); break; } if(both) side=W-1-side; } }
     // loosen up, mirror for variety
     for(let y=0;y<h;y++) for(let x=0;x<W;x++) if(m[y][x]==='c'&&ch(.05)) m[y][x]='.';
     if(ch(.5)){ m.forEach(row=>row.reverse()); GS.forEach(q=>{ q.x=W-1-q.x; q.dx=-q.dx; }); }
@@ -426,11 +427,11 @@ const W2=()=>({ox:-L.w/2, oz:-L.h/2});
 const cellW=(x,y)=>{ const {ox,oz}=W2(); return [ox+x+.5, oz+y+.5]; };
 function bayPos(k){ const n=L.cap, sp=Math.min(1,(L.w+.3)/n); const x=(k-(n-1)/2)*sp; return [x, L.h/2+1.55, sp]; }
 function buildWorld(){ if(world){ scene.remove(world); world.traverse(o=>{ if(o.geometry&&!o.geometry.userData.shared) o.geometry.dispose(); }); }
-  garageBadges=new Map(); doors=new Map(); world=new THREE.Group(); scene.add(world); const {w,h}=L;
+  garageBadges=new Map(); doors=new Map(); tweens=[]; world=new THREE.Group(); scene.add(world); const {w,h}=L;
   const add=(geo,mat,x,y,z,shadow=true)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.receiveShadow=true; m.castShadow=shadow; world.add(m); return m; };
   // one asphalt field; the raised pavement (islands + frame around the board) is what blocks the cars
   const ag=new THREE.PlaneGeometry(60,h+31); ag.rotateX(-Math.PI/2); add(ag,MAT.asph,0,0,-h/2-1+(h+31)/2,false);
-  const cut=new Set(); L.g.forEach(c=>{ if(c&&c.t==='g'&&c.head&&c.road){ const o=-c.dx; let x=c.x, y=c.y0; for(let k=0;k<5;k++){ x+=o; cut.add(x+','+y); if(k%2===1&&y>0){ y--; cut.add(x+','+y); } } } });
+  const cut=new Set(); L.g.forEach(c=>{ if(c&&c.t==='g'&&c.head&&c.road){ for(let k=1;k<=5;k++) cut.add((c.x-c.dx*k)+','+c.y0); } });
   const isP=(x,y)=>y>=h?false:(x<0||x>=w||y<0)?!cut.has(x+','+y):!!(L.g[y*w+x]&&L.g[y*w+x].t==='p');
   const KH=.2, [kerbS,paveS]=paveShapes(isP,-5,w+5,-1,h,w,h,[.05,.2]);
   const kg=new THREE.ExtrudeGeometry(kerbS,{depth:KH-.04,bevelEnabled:true,bevelThickness:.04,bevelSize:.04,bevelSegments:2,curveSegments:1}); kg.rotateX(-Math.PI/2); add(kg,MAT.kerb,0,0,0);
@@ -445,8 +446,12 @@ function buildWorld(){ if(world){ scene.remove(world); world.traverse(o=>{ if(o.
   for(let k=1;k<L.cap;k++){ const x=(k-L.cap/2)*sp; add(new THREE.BoxGeometry(.045,.04,.6),MAT.neon,x,.03,bz+.22,false); }
   fitCamera(); dirty=true; }
 function archShape(r,hh){ const s=new THREE.Shape(); s.moveTo(-r,0); s.lineTo(-r,hh); s.absarc(0,hh,r,Math.PI,0,true); s.lineTo(r,0); s.closePath(); return s; }
-function roadPeek(c){ const b=garageBadges.get(c.id); if(!b) return; if(b.peek){ world.remove(b.peek); b.peek=null; } if(c.q.length){ const m=makeCar(c.q[0]); const [x,z]=cellW(c.x,c.y0); m.position.set(x-c.dx*.08,CY,z); m.rotation.y=c.dx>0?1.2:-1.2; m.userData.glow.visible=false; m.userData.face.visible=false; world.add(m); b.peek=m; } }
-function addGarage(c){ if(c.road){ const [x,z]=cellW(c.x,c.y0); const bm=new THREE.SpriteMaterial({map:badgeTex(c.q.length),depthTest:false}); const sp=new THREE.Sprite(bm); sp.scale.set(.6,.45,1); sp.position.set(x-c.dx*.75,.95,z-.35); sp.renderOrder=10; world.add(sp); garageBadges.set(c.id,{sp,n:c.q.length,peek:null}); roadPeek(c); return; }
+const peekPos=c=>{ const [x,z]=cellW(c.x,c.y0); return [x-c.dx*.3,z,c.dx>0?Math.PI/2:-Math.PI/2]; };
+function roadPeek(c,anim){ const b=garageBadges.get(c.id); if(!b) return; if(b.peek){ world.remove(b.peek); b.peek=null; } if(c.q.length){ const m=makeCar(c.q[0]); const [x,z,ry]=peekPos(c); m.position.set(x,CY,z); m.rotation.y=ry; m.userData.glow.visible=false; m.userData.face.visible=false; world.add(m); b.peek=m; if(anim){ m.position.x=x-c.dx*2.2; tweens.push({m,x0:x-c.dx*2.2,x1:x,t:-.25}); } } }
+function laneTex(){ const cv=document.createElement('canvas'); cv.width=256; cv.height=96; const g=cv.getContext('2d'); g.fillStyle='#3d3878'; g.fillRect(0,0,256,96); g.fillStyle='#ffe9da'; g.fillRect(0,0,256,7); g.fillRect(0,89,256,7); g.fillStyle='#ffd23a'; for(let x=10;x<256;x+=64) g.fillRect(x,43,36,10); const t=new THREE.CanvasTexture(cv); t.colorSpace=THREE.SRGBColorSpace; return t; }
+const LANE=M({map:laneTex(),roughness:.9}); let tweens=[];
+function addGarage(c){ if(c.road){ const [x,z]=cellW(c.x,c.y0); const lg=new THREE.PlaneGeometry(3.6,.96); lg.rotateX(-Math.PI/2); const ln=new THREE.Mesh(lg,LANE); ln.position.set(x-c.dx*1.32,.008,z); ln.receiveShadow=true; world.add(ln);
+    const bm=new THREE.SpriteMaterial({map:badgeTex(c.q.length),depthTest:false}); const sp=new THREE.Sprite(bm); sp.scale.set(.6,.45,1); sp.position.set(x-c.dx*.2,1.0,z-.3); sp.renderOrder=10; world.add(sp); garageBadges.set(c.id,{sp,n:c.q.length,peek:null}); roadPeek(c,false); return; }
   const [hx,hz]=cellW(c.x,c.y0); const len=c.len, short=len===1; const grp=new THREE.Group(); grp.position.set(hx+c.dx*(len-1)/2,0,hz+c.dy*(len-1)/2); grp.rotation.y=c.dx>0?Math.PI/2:c.dx<0?-Math.PI/2:0; world.add(grp);
   const mat=short?GARS:GARL[c.idx%GARL.length]; const L2=len-.1;
   const tube=new THREE.ExtrudeGeometry(archShape(.43,.27),{depth:L2,bevelEnabled:true,bevelSize:.03,bevelThickness:.03,bevelSegments:3,curveSegments:22}); tube.translate(0,0,-L2/2);
@@ -464,7 +469,7 @@ function addGarage(c){ if(c.road){ const [x,z]=cellW(c.x,c.y0); const bm=new THR
   if(c.locked){ const d=new THREE.Group(); const dg=new THREE.ShapeGeometry(archShape(.42,.34),18); const pos=dg.attributes.position, uv=dg.attributes.uv; for(let i=0;i<pos.count;i++) uv.setXY(i,(pos.getX(i)+.42)/.84,pos.getY(i)/.76);
     const pl=new THREE.Mesh(dg,DOOR); pl.rotation.x=-.62; d.add(pl); const gl=new THREE.Sprite(new THREE.SpriteMaterial({map:GLOWT,color:0xffb400,blending:THREE.AdditiveBlending,depthTest:false,opacity:.75})); gl.scale.set(1.1,1.1,1); gl.position.set(0,.3,-.1); d.add(gl);
     d.position.set(0,.01,L2/2+.42); grp.add(d); doors.set(c.id,d); } }
-function updGarages(){ L.g.forEach(c=>{ if(c&&c.t==='g'&&c.head){ const b=garageBadges.get(c.id); if(b&&b.n!==c.q.length){ b.n=c.q.length; b.sp.material.map.dispose(); b.sp.material.map=badgeTex(c.q.length); b.sp.material.needsUpdate=true; if(c.road) roadPeek(c); dirty=true; } } }); }
+function updGarages(){ L.g.forEach(c=>{ if(c&&c.t==='g'&&c.head){ const b=garageBadges.get(c.id); if(b&&b.n!==c.q.length){ b.n=c.q.length; b.sp.material.map.dispose(); b.sp.material.map=badgeTex(c.q.length); b.sp.material.needsUpdate=true; if(c.road) roadPeek(c,true); dirty=true; } } }); }
 function fitCamera(){ const skyH=Math.round(Math.min(230,innerHeight*.21)); document.documentElement.style.setProperty('--skyH',skyH+'px'); const top=skyH-10, bottom=84; const W=innerWidth, H=innerHeight;
   renderer.setSize(W,H,false); canvas.style.width=W+'px'; canvas.style.height=H+'px';
   const el=THREE.MathUtils.degToRad(58); const minZ=-L.h/2-.95, maxZ=L.h/2+2.4, halfW=L.w/2+.38, cz=(minZ+maxZ)/2;
@@ -476,7 +481,7 @@ function fitCamera(){ const skyH=Math.round(Math.min(230,innerHeight*.21)); docu
 
 /* ======================= CARS IN WORLD ======================= */
 function mkLot(c,i,anim){ const m=makeCar(c.c,c.hid,c.key!=null); let [x,z]=cellW(i%L.w,(i/L.w)|0); { const jr=rng(c.id*7919+level*31); const tight=(c.tun!=null||c.hid)?0:1; x+=(jr()-.5)*.04*tight; z+=(jr()-.5)*.03*tight; m.rotation.y=(jr()-.5)*.05*tight; } m.position.set(x,CY,z); scene.add(m); const o={id:c.id,col:c.c,mesh:m,st:'lot',cell:i};
-  if(anim){ const G=c.tun!=null?gar(L,c.tun):null, dx=G?G.dx:0, dz=G?G.dy:1; m.position.set(x-dx*.95,CY,z-dz*.95); o.enter={x0:x-dx*.95,z0:z-dz*.95,x1:x,z1:z,t:0}; } cars.set(c.id,o); return o; }
+  if(anim){ const G=c.tun!=null?gar(L,c.tun):null, dx=G?G.dx:0, dz=G?G.dy:1; if(G&&G.road){ const [px,pz,ry]=peekPos(G), r1=m.rotation.y; m.position.set(px,CY,pz); m.rotation.y=ry; o.enter={x0:px,z0:pz,x1:x,z1:z,t:0,r0:ry,r1}; } else { m.position.set(x-dx*.95,CY,z-dz*.95); o.enter={x0:x-dx*.95,z0:z-dz*.95,x1:x,z1:z,t:0}; } } cars.set(c.id,o); return o; }
 function spawnLotCars(){ cars.forEach(o=>scene.remove(o.mesh)); cars=new Map(); vh=[];
   L.hold.forEach((col,k)=>{ const id='h'+(++UID); const m=makeCar(col); const [x,z]=bayPos(k); m.position.set(x,CY,z); m.rotation.y=0; m.scale.setScalar(.95); scene.add(m); cars.set(id,{id,col,mesh:m,st:'bay',bay:k}); vh.push(id); });
   syncCars(false); }
@@ -494,7 +499,7 @@ function start(n){ level=n; const lv=gen(n); if(!lv){ alert('Could not build lev
   buildWorld(); spawnLotCars(); $('lvl').textContent='Level '+n; ['title','win','lose'].forEach(i=>$(i).hidden=true); updBoost(); }
 function tapAt(px,py){ if(!L||ended||!$('title').hidden) return; ac();
   const v=new THREE.Vector2(px/innerWidth*2-1,-(py/innerHeight)*2+1); const rc=new THREE.Raycaster(); rc.setFromCamera(v,camera);
-  let best=null; const lot=[...cars.values()].filter(o=>o.st==='lot'); const hits=rc.intersectObjects(lot.map(o=>o.mesh),true); if(hits.length){ let o=hits[0].object; while(o.parent&&!o.userData.inner) o=o.parent; best=lot.find(c=>c.mesh===o); }
+  let best=null; const lot=[...cars.values()].filter(o=>o.st==='lot'); const tg=[]; lot.forEach(o=>{ const u=o.mesh.userData; if(u.crate.visible) tg.push(u.crate); else u.inner.children.forEach(ch=>{ if(ch.isMesh&&ch.visible) tg.push(ch); }); }); const hits=rc.intersectObjects(tg,false); if(hits.length){ let o=hits[0].object; while(o.parent&&!o.userData.inner) o=o.parent; best=lot.find(c=>c.mesh===o); }
   if(!best){ const p=new THREE.Vector3(); rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-.3),p); const {ox,oz}=W2(); const gx=Math.floor(p.x-ox), gy=Math.floor(p.z-oz); if(!inLot(L,gx,gy)) return; const c=L.g[gy*L.w+gx];
     if(c&&c.t==='g'&&gar(L,c.id).locked){ sfx.honk(); buzz(25); toast('Free the car with the key!'); return; } if(!c||c.t!=='c') return; best=cars.get(c.id); }
   if(!best||best.st!=='lot') return; const i=best.cell, c=L.g[i]; const path=c&&!c.hid?drivePath(L,i):null;
@@ -538,7 +543,7 @@ let last=performance.now(), idleN=0;
 function frame(t){ const dt=Math.min(.04,(t-last)/1000); last=t; let anim=false; const speed=4.6;
   cars.forEach(o=>{ const m=o.mesh, inner=m.userData.inner;
     if(o.shake>0){ o.shake=Math.max(0,o.shake-dt*2.6); inner.rotation.y=Math.sin(o.shake*30)*.12*o.shake; inner.position.x=Math.sin(o.shake*40)*.03; anim=true; } else if(inner.rotation.y){ inner.rotation.y=0; inner.position.x=0; }
-    if(o.enter){ const e=o.enter; e.t=Math.min(1,e.t+dt*2.5); const k=1-Math.pow(1-e.t,3); m.position.x=e.x0+(e.x1-e.x0)*k; m.position.z=e.z0+(e.z1-e.z0)*k; if(e.t>=1) o.enter=null; anim=true; }
+    if(o.enter){ const e=o.enter; e.t=Math.min(1,e.t+dt*2.5); const k=1-Math.pow(1-e.t,3); m.position.x=e.x0+(e.x1-e.x0)*k; m.position.z=e.z0+(e.z1-e.z0)*k; if(e.r0!=null) m.rotation.y=e.r0+(e.r1-e.r0)*Math.min(1,k*1.4); if(e.t>=1) o.enter=null; anim=true; }
     if(o.pop!=null){ o.pop=Math.min(1,o.pop+dt*4); const s=.6+.4*(1-Math.pow(1-o.pop,3))+Math.sin(o.pop*Math.PI)*.12; m.scale.setScalar(s); if(o.pop>=1){ o.pop=null; m.scale.setScalar(1); } anim=true; }
     if(o.st==='drive'){ anim=true; o.sp=Math.min(speed,o.sp+speed*dt*5); let move=o.sp*dt;
       if(o.pi>=o.pts.length&&!o.fin){ const [bx,bz]=bayPos(o.bay); o.fin={x0:m.position.x,z0:m.position.z,t:0}; }
@@ -552,10 +557,11 @@ function frame(t){ const dt=Math.min(.04,(t-last)/1000); last=t; let anim=false;
         inner.position.y=Math.abs(Math.sin(t/70))*.012; if(Math.random()<.4) puffWorld(m); } }
     else if(o.st==='bay'&&o.tween){ anim=true; const tw=o.tween; tw.t=Math.min(1,tw.t+dt*5); const e=1-Math.pow(1-tw.t,3); m.position.x=tw.x0+(tw.x1-tw.x0)*e; m.position.z=tw.z0+(tw.z1-tw.z0)*e; if(tw.t>=1) o.tween=null; }
     else if(o.st==='leave'){ anim=true; o.lt+=dt; m.position.y=CY+Math.sin(Math.min(1,o.lt/.45)*Math.PI)*.5; m.rotation.y+=dt*10; m.scale.setScalar(.92+o.lt*.6); } });
+  if(tweens.length){ anim=true; tweens=tweens.filter(w=>{ w.t=Math.min(1,w.t+dt*2.2); const k=w.t<=0?0:1-Math.pow(1-w.t,3); w.m.position.x=w.x0+(w.x1-w.x0)*k; return w.t<1&&w.m.parent; }); }
   const pul=.5+.5*Math.sin(t/240); cars.forEach(o=>{ const u=o.mesh.userData; if(u.glow.visible) u.glow.material.opacity=(o.st==='drive'?1:o.st==='lot'?.55+.4*pul:.6); if(u.key&&u.key.visible) u.key.rotation.y=Math.sin(t/420)*.5; });
   if(holderGlow&&L){ const dg=L.hold.length>=L.cap-2&&!ended; holderGlow.material.color.setHex(dg?0xff1030:0xff3d9a); holderGlow.material.opacity=dg?.4+.5*pul:.3; }
   if(shakeT>0){ shakeT-=dt; const a=shakeT>0?shakeA*Math.min(1,shakeT*5):0; canvas.style.transform=a?`translate(${((Math.random()-.5)*a).toFixed(1)}px,${((Math.random()-.5)*a).toFixed(1)}px)`:''; }
-  if(anim||dirty){ renderer.shadowMap.needsUpdate=true; renderer.render(scene,camera); dirty=false; idleN=0; } else if((idleN++&1)===0) renderer.render(scene,camera);
+  if(window.__cmNoRender){ /* test hook: logic only */ } else if(anim||dirty){ renderer.shadowMap.needsUpdate=true; renderer.render(scene,camera); dirty=false; idleN=0; } else if((idleN++&1)===0) renderer.render(scene,camera);
   stepFx(); requestAnimationFrame(frame); }
 function turnTo(m,yaw,k){ let d=yaw-m.rotation.y; while(d>Math.PI) d-=2*Math.PI; while(d<-Math.PI) d+=2*Math.PI; m.rotation.y+=d*Math.min(1,k); }
 
