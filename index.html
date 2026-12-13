@@ -114,16 +114,17 @@ try{ navigator.storage&&navigator.storage.persist&&navigator.storage.persist(); 
 const COLORS=['#ff4f9e','#2a7bff','#ffc414','#22b85a','#8b46ff','#ff7417','#e41f2d','#f2f0f5','#14bfc0'];
 function rng(seed){ let a=seed>>>0; return ()=>{ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
 const CAP=7, D4=[[0,-1],[1,0],[0,1],[-1,0]]; let UID=0;
-// cell: null = empty paved tile | {t:'c',c,id,hid,tun} car (all cars face down) | {t:'g',id,q,len,head} garage tube | {t:'o'} planter
+// cell: null = empty paved tile | {t:'r'} road (always empty) | {t:'v'} no tile (blocks) | {t:'c',c,id,hid,tun} car | {t:'g',id,q,len,head} garage | {t:'o'} planter
+const E=c=>c===null||(c&&c.t==='r');
 // A car can drive away when it is in the bottom row, or next to an empty tile that is connected (via empty tiles) to the bottom row.
 function clone(L){ return {w:L.w,h:L.h,g:L.g.map(c=>c?(c.t==='g'&&c.q?{...c,q:c.q.slice()}:{...c}):null),hold:L.hold.slice(),cap:L.cap}; }
 const inLot=(L,x,y)=>x>=0&&y>=0&&x<L.w&&y<L.h;
-function reach(L){ const R=new Uint8Array(L.w*L.h), q=[]; for(let x=0;x<L.w;x++){ const i=(L.h-1)*L.w+x; if(L.g[i]===null){ R[i]=1; q.push(i); } }
-  while(q.length){ const i=q.pop(), x=i%L.w, y=(i/L.w)|0; for(const [dx,dy] of D4){ const nx=x+dx, ny=y+dy; if(!inLot(L,nx,ny)) continue; const j=ny*L.w+nx; if(!R[j]&&L.g[j]===null){ R[j]=1; q.push(j); } } } return R; }
+function reach(L){ const R=new Uint8Array(L.w*L.h), q=[]; for(let x=0;x<L.w;x++){ const i=(L.h-1)*L.w+x; if(E(L.g[i])){ R[i]=1; q.push(i); } }
+  while(q.length){ const i=q.pop(), x=i%L.w, y=(i/L.w)|0; for(const [dx,dy] of D4){ const nx=x+dx, ny=y+dy; if(!inLot(L,nx,ny)) continue; const j=ny*L.w+nx; if(!R[j]&&E(L.g[j])){ R[j]=1; q.push(j); } } } return R; }
 function isFree(L,i,R){ const x=i%L.w, y=(i/L.w)|0; if(y===L.h-1) return true; R=R||reach(L); for(const [dx,dy] of D4){ const nx=x+dx, ny=y+dy; if(inLot(L,nx,ny)&&R[ny*L.w+nx]) return true; } return false; }
 function drivePath(L,i){ const w=L.w,h=L.h, x0=i%w, y0=(i/w)|0; if(y0===h-1) return [[x0,h]];
   const prev=new Map([[i,-1]]), q=[i]; let end=-1;
-  while(q.length){ const k=q.shift(), x=k%w, y=(k/w)|0; if(k!==i&&y===h-1){ end=k; break; } for(const [dx,dy] of D4){ const nx=x+dx, ny=y+dy; if(!inLot(L,nx,ny)) continue; const j=ny*w+nx; if(!prev.has(j)&&L.g[j]===null){ prev.set(j,k); q.push(j); } } }
+  while(q.length){ const k=q.shift(), x=k%w, y=(k/w)|0; if(k!==i&&y===h-1){ end=k; break; } for(const [dx,dy] of D4){ const nx=x+dx, ny=y+dy; if(!inLot(L,nx,ny)) continue; const j=ny*w+nx; if(!prev.has(j)&&E(L.g[j])){ prev.set(j,k); q.push(j); } } }
   if(end<0) return null; const out=[]; for(let k=end;k!==i;k=prev.get(k)) out.unshift([k%w,(k/w)|0]); out.push([end%w,h]); return out; }
 function take(L,i){ const car=L.g[i], col=car.c; L.g[i]=null; let spawned=null;
   if(car.tun!=null){ const G=L.g.find(c=>c&&c.t==='g'&&c.head&&c.id===car.tun); if(G&&G.q.length){ spawned={t:'c',c:G.q.shift(),id:++UID,tun:car.tun}; L.g[i]=spawned; } }
@@ -133,7 +134,7 @@ function take(L,i){ const car=L.g[i], col=car.c; L.g[i]=null; let spawned=null;
 const carsLeft=L=>L.g.reduce((n,c)=>n+(c&&c.t==='c'?1:0)+(c&&c.t==='g'&&c.head?c.q.length:0),0);
 const won=L=>carsLeft(L)===0&&L.hold.length===0;
 function freeMoves(L){ const R=reach(L), m=[]; L.g.forEach((c,i)=>{ if(c&&c.t==='c'&&isFree(L,i,R)) m.push(i); }); return m; }
-const key=L=>L.g.map(c=>!c?'.':c.t==='c'?String.fromCharCode(97+c.c):c.t==='g'?(c.head?'G'+c.q.length:'g'):'#').join('')+'|'+L.hold.slice().sort().join('');
+const key=L=>L.g.map(c=>!c?'.':c.t==='r'?',':c.t==='v'?' ':c.t==='c'?String.fromCharCode(97+c.c):c.t==='g'?(c.head?'G'+c.q.length:'g'):'#').join('')+'|'+L.hold.slice().sort().join('');
 function solve(L0,limit){ const seen=new Set(); let nodes=0; const path=[];
   function rec(L){ if(won(L)) return true; if(++nodes>limit) return false; const k=key(L); if(seen.has(k)) return false; seen.add(k);
     const cnt={}; L.hold.forEach(c=>cnt[c]=(cnt[c]||0)+1); const mv=freeMoves(L); const av={}; mv.forEach(i=>{ av[L.g[i].c]=(av[L.g[i].c]||0)+1; });
@@ -142,38 +143,41 @@ function solve(L0,limit){ const seen=new Set(); let nodes=0; const path=[];
   return rec(clone(L0))?{path:path.slice(),nodes}:null; }
 function randomFails(L0,r){ for(let t=0;t<8;t++){ const L=clone(L0); let ok=true; while(!won(L)){ const m=freeMoves(L); if(!m.length){ ok=false; break; } if(take(L,m[(r()*m.length)|0]).lose){ ok=false; break; } } if(ok) return false; } return true; }
 function gen(n){
-  for(let attempt=0;attempt<300;attempt++){ const r=rng(n*9973+attempt*7919+17);
-    const w=7, h=Math.min(9,6+Math.floor(r()*(1.5+n/6)));
-    const colors=Math.min(9,3+Math.floor((n-1)/3)); const g=new Array(w*h).fill(undefined); const shuffle=a=>{ for(let i=a.length-1;i>0;i--){ const j=(r()*(i+1))|0; [a[i],a[j]]=[a[j],a[i]]; } return a; };
-    const mouths=[]; const garages=[];
-    // garages: vertical tubes, opening downward, placed symmetrically like the original (outer columns are often full-height)
-    const addG=(x,y0,len)=>{ const m=(y0+len)*w+x; if(y0+len>=h) return false; for(let y=y0;y<=y0+len;y++) if(g[y*w+x]!==undefined) return false; const id=++UID; const G={t:'g',id,q:[],len,head:true,x,y0};
+  for(let attempt=0;attempt<400;attempt++){ const r=rng(n*9973+attempt*7919+29);
+    const w=9, h=Math.min(10,7+Math.floor(r()*(1.5+n/6))); const colors=Math.min(9,3+Math.floor((n-1)/3));
+    const g=new Array(w*h).fill(undefined); const shuffle=a=>{ for(let i=a.length-1;i>0;i--){ const j=(r()*(i+1))|0; [a[i],a[j]]=[a[j],a[i]]; } return a; };
+    const set=(x,y,v,mirror=true)=>{ g[y*w+x]=v; if(mirror){ const mx=w-1-x; g[y*w+mx]=v&&v.t==='g'?{...v}:(v?{...v}:v); } };
+    // side roads left and right, full height
+    for(let y=0;y<h;y++){ g[y*w]={t:'r'}; g[y*w+w-1]={t:'r'}; }
+    // garages: mirrored pairs, outer ones often full height, inner ones short, all open downward
+    const mouths=[], garages=[];
+    const addG=(x,y0,len)=>{ const m=(y0+len)*w+x; if(y0<0||y0+len>=h) return false; for(let y=y0;y<=y0+len;y++) if(g[y*w+x]!==undefined) return false; const id=++UID; const G={t:'g',id,q:[],len,head:true,x,y0};
       g[y0*w+x]=G; for(let y=y0+1;y<y0+len;y++) g[y*w+x]={t:'g',id,len}; g[m]={t:'c',c:0,id:++UID,tun:id}; mouths.push(m); garages.push(G); return true; };
-    if(true){ const pairs=Math.min(3,1+Math.floor(r()*(1+n/7))); const cols=shuffle([0,1,2]).slice(0,pairs);
-      for(const x of cols){ const len=x===0&&r()<.6?h-2:2+Math.floor(r()*Math.min(4,h-4)); const y0=x===0?0:Math.floor(r()*(h-len-1)); if(addG(x,y0,len)) addG(w-1-x,y0,len); } }
-    if(n>=6&&r()<.5){ const y=1+Math.floor(r()*(h-3)); const x=1+Math.floor(r()*2); if(g[y*w+x]===undefined&&g[y*w+w-1-x]===undefined){ g[y*w+x]={t:'o'}; g[y*w+w-1-x]={t:'o'}; } }
-    // a few empty paved tiles (the "roads" cars use)
-    const free=[]; for(let i=0;i<w*h;i++) if(g[i]===undefined) free.push(i); shuffle(free);
-    const ne=Math.max(2,Math.round(free.length*(n<4?.2:.1))); for(let k=0;k<ne;k++){ const i=free[k]; g[i]=null; const x=i%w,y=(i/w)|0; if(g[y*w+w-1-x]===undefined) g[y*w+w-1-x]=null; }
+    const pairs=[[1,true],[2,false],[3,false]]; const np=Math.min(3,2+Math.floor(r()*(.6+n/10)));
+    for(const [x,outer] of shuffle(pairs).slice(0,np)){ const len=outer&&r()<.7?h-2:2+Math.floor(r()*Math.min(4,h-4)); const y0=outer?Math.max(0,h-2-len):Math.floor(r()*(h-len-1)); if(addG(x,y0,len)) addG(w-1-x,y0,len); }
+    if(n>=4&&r()<.4){ const y0=Math.floor(r()*(h-4)); addG(4,y0,2); }
+    // organic outline: notches / voids, mirrored
+    const nv=1+Math.floor(r()*3); for(let k=0;k<nv;k++){ const x=1+Math.floor(r()*3), y=Math.floor(r()*(h-2)); if(g[y*w+x]===undefined){ set(x,y,{t:'v'}); if(r()<.5&&y+1<h-1&&g[(y+1)*w+x]===undefined) set(x,y+1,{t:'v'}); } }
+    if(r()<.5){ for(const y of [0]) for(const x of [1,2]) if(g[y*w+x]===undefined&&r()<.6) set(x,y,{t:'v'}); }
+    // empty paved tiles + planters
+    const open=[]; for(let i=0;i<w*h;i++) if(g[i]===undefined) open.push(i); shuffle(open);
+    const ne=Math.max(3,Math.round(open.length*.12)); const keep=new Set(); for(let k=0;k<ne;k++){ const i=open[k]; keep.add(i); const x=i%w,y=(i/w)|0; keep.add(y*w+w-1-x); }
     for(let i=0;i<w*h;i++) if(g[i]===undefined) g[i]=null;
-    // reverse construction: cars that leave last are placed first (top rows first)
     const L={w,h,g,hold:[],cap:CAP}; const placed=[];
-    for(const m of mouths){ g[m]=null; }
+    for(const m of mouths) g[m]=null;
     const order=[]; for(let i=0;i<w*h;i++) if(g[i]===null) order.push(i);
-    const emptyKeep=new Set(free.slice(0,ne).filter(i=>g[i]===null));
     order.sort((a,b)=>(((a/w)|0)+r()*1.4)-(((b/w)|0)+r()*1.4));
-    for(const m of mouths){ const id=g.find(c=>c&&c.t==='g'&&c.head&&(c.y0+c.len)*w+c.x===m).id; g[m]={t:'c',c:0,id:++UID,tun:id}; if(!isFree(L,m)){ g[m]=null; continue; } placed.push(m); }
-    for(const i of order){ if(mouths.includes(i)||emptyKeep.has(i)) continue; g[i]={t:'c',c:0,id:++UID}; if(!isFree(L,i)){ g[i]=null; continue; } placed.push(i); }
-    if(placed.length<w*h*.45) continue;
-    const gq=garages.length? garages.reduce((a)=>a+0,0):0; const qn=garages.length*(2+Math.floor(r()*3));
+    for(const m of mouths){ const G=garages.find(c=>(c.y0+c.len)*w+c.x===m); g[m]={t:'c',c:0,id:++UID,tun:G.id}; if(!isFree(L,m)){ g[m]=null; continue; } placed.push(m); }
+    for(const i of order){ if(mouths.includes(i)||keep.has(i)) continue; g[i]={t:'c',c:0,id:++UID}; if(!isFree(L,i)){ g[i]=null; continue; } placed.push(i); }
+    if(placed.length<10) continue;
+    const qn=garages.reduce(a=>a+3+Math.floor(r()*3),0);
     let total=placed.length+qn; while(total%3){ const k=placed.findIndex(i=>!mouths.includes(i)); g[placed[k]]=null; placed.splice(k,1); total--; }
-    if(total<9) continue;
     const cu=Math.min(colors,Math.floor(total/3)); const pool=[]; for(let t=0;t<total/3;t++){ const c=t%cu; pool.push(c,c,c); } shuffle(pool);
-    placed.forEach(i=>{ g[i].c=pool.pop(); if(!mouths.includes(i)&&r()<Math.min(.28,.12+n*.01)) g[i].hid=true; });
+    placed.forEach(i=>{ g[i].c=pool.pop(); if(!mouths.includes(i)&&r()<Math.min(.4,.22+n*.01)) g[i].hid=true; });
     let gi=0; while(pool.length&&garages.length){ garages[gi%garages.length].q.push(pool.pop()); gi++; }
-    const fm=freeMoves(L).length; if(fm<2) continue;
+    if(freeMoves(L).length<2) continue;
     if(!solve(L,40000)) continue;
-    if(n>=3&&attempt<200&&!randomFails(L,r)) continue;
+    if(n>=3&&attempt<300&&!randomFails(L,r)) continue;
     return L; }
   return null; }
 
@@ -241,7 +245,7 @@ const REAR=new THREE.MeshStandardMaterial({map:rearTex(),transparent:true,alphaT
 const GRILLE=new THREE.MeshStandardMaterial({map:grilleTex(),transparent:true,alphaTest:.05,roughness:.3,emissive:0xffffff,emissiveIntensity:.15});
 function stripeTex(){ const c=document.createElement('canvas'); c.width=128; c.height=32; const g=c.getContext('2d'); for(let i=0;i<8;i++){ g.fillStyle=i%2?'#ffffff':'#ff3d9a'; g.beginPath(); g.moveTo(i*16,0); g.lineTo(i*16+16,0); g.lineTo(i*16,32); g.lineTo(i*16-16,32); g.fill(); } const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; t.wrapS=THREE.RepeatWrapping; return t; }
 MAT.barrier=M({map:stripeTex(),roughness:.45});
-MAT.frameV=M({color:0xece0ff,roughness:.35}); MAT.lineDim=M({color:0xffe9a8,roughness:.6,transparent:true,opacity:.55}); MAT.rim=M({color:0x3d3550,roughness:.6}); MAT.grout=M({color:0x4a4060,roughness:.85}); MAT.road=M({color:0x4f4566,roughness:.85}); MAT.bay=M({color:0x3a3150,roughness:.7}); MAT.walk=M({color:0x6a5d84,roughness:.8});
+MAT.frameV=M({color:0xece0ff,roughness:.35}); MAT.rimL=M({color:0xb9aed0,roughness:.5}); MAT.lineDim=M({color:0xffe9a8,roughness:.6,transparent:true,opacity:.55}); MAT.rim=M({color:0x3d3550,roughness:.6}); MAT.grout=M({color:0x4a4060,roughness:.85}); MAT.road=M({color:0x4f4566,roughness:.85}); MAT.bay=M({color:0x3a3150,roughness:.7}); MAT.walk=M({color:0x6a5d84,roughness:.8});
 MAT.kerbP=M({color:0xd9d2e2,roughness:.6}); MAT.kerbW=M({color:0xf4f0f8,roughness:.6}); MAT.frame=M({color:0xf6e6ef,roughness:.4});
 MAT.glassL=new THREE.MeshPhysicalMaterial({color:0x3f86c9,roughness:.06,metalness:.35,clearcoat:1,envMapIntensity:1.5});
 MAT.rimW=M({color:0xd8d8e4,roughness:.2,metalness:.9}); MAT.tyre=M({color:0x1a171f,roughness:.8});
@@ -284,17 +288,23 @@ const dirYaw=d=>[Math.PI,Math.PI/2,0,-Math.PI/2][d]; // 0 up(-z) 1 right(+x) 2 d
 let L=null, level=1, world=null, cars=new Map(), vh=[], bayCount=CAP, dirty=true;
 const W2=()=>({ox:-L.w/2, oz:-L.h/2});
 const cellW=(x,y)=>{ const {ox,oz}=W2(); return [ox+x+.5, oz+y+.5]; };
-function bayPos(k){ const n=L.cap, sp=(L.w+.3)/n; const x=(k-(n-1)/2)*sp; return [x, L.h/2+1.55, sp]; }
+function bayPos(k){ const n=L.cap, sp=(L.w-1.1)/n; const x=(k-(n-1)/2)*sp; return [x, L.h/2+1.55, sp]; }
 function buildWorld(){ if(world){ scene.remove(world); world.traverse(o=>{ if(o.geometry&&!o.userData.keep) o.geometry.dispose(); }); }
   garageBadges=new Map(); world=new THREE.Group(); scene.add(world); const {w,h}=L;
   const add=(geo,mat,x,y,z,shadow=true)=>{ const m=new THREE.Mesh(geo,mat); m.position.set(x,y,z); m.receiveShadow=true; m.castShadow=shadow; world.add(m); return m; };
   // board base = dark grooves between the tiles, slightly wider than the grid
-  add(new THREE.BoxGeometry(w+.5,.2,h+.5),MAT.rim,0,-.02,0,false);
-  add(new THREE.BoxGeometry(w+.2,.06,h+.2),MAT.grout,0,.1,0,false);
-  const tileG=slab(.86,.86,.12,.14,.04);
+  add(new THREE.BoxGeometry(w+.2,.2,h+.4),MAT.rim,0,-.02,0,false);
+  add(new THREE.BoxGeometry(w,.06,h+.1),MAT.grout,0,.1,0,false);
+  const tileG=slab(.8,.8,.1,.15,.035), rimG=slab(.98,.98,.16,.1,.03);
+  const solid=(x,y)=>{ if(!inLot(L,x,y)) return false; const c=L.g[y*w+x]; return !(c&&(c.t==='v'||c.t==='r'||c.t==='g')); };
   for(let y=0;y<h;y++) for(let x=0;x<w;x++){ const c=L.g[y*w+x]; const [cx,cz]=cellW(x,y);
+    if(c&&c.t==='v') continue;
+    if(c&&c.t==='r'){ add(new THREE.BoxGeometry(.5,.06,1.02),MAT.lane,cx+(x===0?.22:-.22),.13,cz,false); continue; }
     if(c&&c.t==='g') continue;
-    const t=add(tileG,MAT.tile,cx,.13,cz,false); t.userData.keep=true;
+    const rim=add(rimG,MAT.rimL,cx,.1,cz,false); rim.userData.keep=true;
+    if(solid(x+1,y)) add(new THREE.BoxGeometry(.2,.1,.7),MAT.rimL,cx+.5,.15,cz,false);
+    if(solid(x,y+1)) add(new THREE.BoxGeometry(.7,.1,.2),MAT.rimL,cx,.15,cz+.5,false);
+    const t=add(tileG,MAT.tile,cx,.14,cz,false); t.userData.keep=true;
     if(c&&c.t==='o') addObstacle(add,'planter',cx,cz); }
   L.g.forEach(c=>{ if(c&&c.t==='g'&&c.head) addGarage(c); });
   // exit lane under the board and the parking strip
@@ -327,7 +337,7 @@ function addObstacle(add,k,x,z){
 function addTree(add,x,z,mat,s){ add(new THREE.CylinderGeometry(.05*s,.07*s,.5*s,8),MAT.trunk,x,.14+.25*s,z); add(new THREE.SphereGeometry(.3*s,16,12),mat,x,.14+.65*s,z); add(new THREE.SphereGeometry(.22*s,14,10),mat,x+.15*s,.14+.82*s,z+.08*s); add(new THREE.SphereGeometry(.2*s,14,10),mat,x-.16*s,.14+.78*s,z-.06*s); }
 function fitCamera(){ const skyH=Math.round(Math.min(190,innerHeight*.19)); document.documentElement.style.setProperty('--skyH',skyH+'px'); const top=skyH-6, bottom=118; const W=innerWidth, H=innerHeight;
   renderer.setSize(W,H,false); canvas.style.width=W+'px'; canvas.style.height=H+'px';
-  const el=THREE.MathUtils.degToRad(64); const minZ=-L.h/2-.28, maxZ=L.h/2+2.15, halfW=L.w/2+.27, cz=(minZ+maxZ)/2;
+  const el=THREE.MathUtils.degToRad(64); const minZ=-L.h/2-.25, maxZ=L.h/2+2.1, halfW=L.w/2-.38, cz=(minZ+maxZ)/2;
   const depth=(maxZ-minZ)*Math.sin(el)+.5; const availH=H-top-bottom; const scale=Math.min(W/(halfW*2), availH/depth); // px per world unit
   const vw=W/scale, vh=H/scale; const d=30; camera.position.set(0,Math.sin(el)*d,cz+Math.cos(el)*d); camera.lookAt(0,0,cz);
   const off=((top+availH/2)-H/2)/scale; // shift so the board sits between the bars
@@ -363,7 +373,7 @@ function tapAt(px,py){ if(!L||ended||!$('title').hidden) return; ac();
   hist.push(clone(L)); const col=c.c; let idx=-1; vh.forEach((id,k)=>{ const q=cars.get(id); if(q&&q.col===col&&q.st!=='leave') idx=k; }); idx=idx<0?vh.length:idx+1;
   const r=take(L,i); vh.splice(idx,0,best.id); best.st='drive'; inFlight++;
   if(r.spawned){ const sc=r.spawned; const m=makeCar(sc.c,false); const [x,z]=cellW(i%L.w,(i/L.w)|0); const dx=0,dz=1; m.position.set(x,.27,z-.9); m.rotation.y=0; scene.add(m); const no={id:sc.id,col:sc.c,mesh:m,st:'lot',cell:i,enter:{x0:x,z0:z-.9,x1:x,z1:z,t:0}}; cars.set(sc.id,no); }
-  const pts=path.map(([x,y])=>cellW(x,y));
+  const pts=path.map(([x,y])=>{ const [px,pz]=cellW(x,y); return [x===0?px+.22:x===L.w-1?px-.22:px,pz]; });
   best.pts=pts; best.pi=0; best.sp=0; best.bay=idx; layoutBays(); sfx.go(); buzz(10);
   if(r.lose) pendingEnd='lose'; else if(won(L)) pendingEnd='win'; refreshEyes(); updBoost(); }
 function arrive(o){ o.st='bay'; inFlight--; sfx.park(); const p=o.mesh.position; burstWorld(p.x,.4,p.z,6,{cols:['#fff','#ffd1ec'],speed:2.5,size:4});
