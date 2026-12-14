@@ -497,7 +497,7 @@ function layoutBays(){ vh.forEach((id,k)=>{ const o=cars.get(id); if(!o) return;
 let hist=[], boosts={}, combo=0, comboT=0, boostUsed=0, inFlight=0, ended=false, pendingEnd=null, colN=3, colK=3;
 function start(n){ level=n; const lv=gen(n); if(!lv){ alert('Could not build level'); return; } L=lv; colN=colsFor(n); colK=openFor(n); hist=[]; boosts={undo:2,mag:1,slot:1,shuf:1}; boostUsed=0; combo=0; inFlight=0; ended=false; pendingEnd=null;
   buildWorld(); spawnLotCars(); $('lvl').textContent='Level '+n; ['title','win','lose'].forEach(i=>$(i).hidden=true); updBoost(); }
-function tapAt(px,py){ if(!L||ended||!$('title').hidden) return; ac();
+function tapAt(px,py){ if(!L||ended||pendingEnd==='lose'||L.hold.length>=L.cap||!$('title').hidden) return; ac();
   const v=new THREE.Vector2(px/innerWidth*2-1,-(py/innerHeight)*2+1); const rc=new THREE.Raycaster(); rc.setFromCamera(v,camera);
   let best=null; const lot=[...cars.values()].filter(o=>o.st==='lot'); const tg=[]; lot.forEach(o=>{ const u=o.mesh.userData; if(u.crate.visible) tg.push(u.crate); else u.inner.children.forEach(ch=>{ if(ch.isMesh&&ch.visible) tg.push(ch); }); }); const hits=rc.intersectObjects(tg,false); if(hits.length){ let o=hits[0].object; while(o.parent&&!o.userData.inner) o=o.parent; best=lot.find(c=>c.mesh===o); }
   if(!best){ const p=new THREE.Vector3(); rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-.3),p); const {ox,oz}=W2(); const gx=Math.floor(p.x-ox), gy=Math.floor(p.z-oz); if(!inLot(L,gx,gy)) return; const c=L.g[gy*L.w+gx];
@@ -507,7 +507,7 @@ function tapAt(px,py){ if(!L||ended||!$('title').hidden) return; ac();
   hist.push(clone(L)); const col=c.c; let idx=-1; vh.forEach((id,k)=>{ const q=cars.get(id); if(q&&q.col===col&&q.st!=='leave') idx=k; }); idx=idx<0?vh.length:idx+1;
   const r=take(L,i); vh.splice(idx,0,best.id); best.st='drive'; inFlight++; best.mesh.userData.face.visible=true; best.mesh.userData.glow.visible=true; if(best.mesh.userData.key){ best.mesh.userData.key.visible=false; const p=best.mesh.position; burstWorld(p.x,.7,p.z,14,{cols:['#ffd54a','#fff'],shape:'star',speed:5,size:9}); }
   best.pts=path.map(([x,y])=>cellW(x,y)); best.pi=0; best.sp=0; best.bay=idx; layoutBays(); sfx.go(); buzz(10);
-  if(r.lose) pendingEnd='lose'; else if(won(L)) pendingEnd='win'; syncCars(true); updBoost(); }
+  if(r.lose){ pendingEnd='lose'; setTimeout(()=>{ if(pendingEnd==='lose'&&!ended){ pendingEnd=null; loseGame(); } },2400); } else if(won(L)) pendingEnd='win'; syncCars(true); updBoost(); }
 function arrive(o){ o.st='bay'; inFlight--; sfx.park(); const p=o.mesh.position; burstWorld(p.x,.4,p.z,6,{cols:['#fff','#ffd1ec'],speed:2.5,size:4});
   const same=vh.map(id=>cars.get(id)).filter(q=>q&&q.col===o.col&&q.st==='bay');
   if(same.length>=3){ const trio=same.slice(0,3); trio.forEach(q=>{ q.st='leave'; q.lt=0; }); const now=performance.now(); combo=(now-comboT<3000)?combo+1:0; comboT=now; sfx.match(combo); buzz([15,25,15]); shake(240+combo*60,5+combo*2.5); flash(COLORS[o.col],.28+Math.min(.3,combo*.08));
