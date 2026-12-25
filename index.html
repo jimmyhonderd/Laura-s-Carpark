@@ -170,14 +170,34 @@ function deal(L,cu,K,r){ for(let t=0;t<16;t++){ const T=clone(L); slotify(T); co
   return false; }
 // ---- level layouts: ten board types, never the same type close together ----
 const TYPES=['gate','plaza','tubes','columns','ring','stairs','rooms','cratewall','cross','funnel'];
-function typeFor(n){ let prev=null, p=null; for(let b=0;b<=Math.floor((n-1)/10);b++){ const r=rng(777+b*31); let guard=0; do{ p=TYPES.slice(); for(let i=p.length-1;i>0;i--){ const j=(r()*(i+1))|0; [p[i],p[j]]=[p[j],p[i]]; } }while(prev&&guard++<50&&(p[0]===prev[9]||p[0]===prev[8]||p[1]===prev[9])); prev=p; } return p[(n-1)%10]; }
+const CYCLE=[...TYPES,'mixH','mixH','mixH','mixV','mixV','mixV','mixQ','mixQ','blob','blob','packed'];
+function typeFor(n){ const N=CYCLE.length; let prev=null, p=null; for(let b=0;b<=Math.floor((n-1)/N);b++){ const r=rng(991+b*37); let guard=0; do{ p=CYCLE.slice(); for(let i=p.length-1;i>0;i--){ const j=(r()*(i+1))|0; [p[i],p[j]]=[p[j],p[i]]; } }while(guard++<400&&(p.some((t,i)=>i&&t===p[i-1])||(prev&&p[0]===prev[N-1]))); prev=p; } return p[(n-1)%N]; }
+function gen(n){ return genT(n,typeFor(n))||genT(n,'gate')||genT(n,'columns'); }
 const colsFor=n=>Math.min(9,3+Math.floor((n-1)/3)), openFor=n=>n<4?3:n<12?4:5;
-function gen(n){ const W=7, DN=[0,1], RT=[1,0], LT=[-1,0]; const type=typeFor(n);
+function genT(n,type){ const W=7, DN=[0,1], RT=[1,0], LT=[-1,0];
   for(let attempt=0;attempt<500;attempt++){ const r=rng(n*9973+attempt*7919+53); const ri=(a,b)=>a+Math.floor(r()*(b-a+1)), ch=p=>r()<p;
     let h=9; const m=[], GS=[]; const init=hh=>{ h=hh; for(let y=0;y<h;y++) m[y]=new Array(W).fill('.'); };
     const set=(x,y,c)=>{ if(x>=0&&x<W&&y>=0&&y<h) m[y][x]=c; }, rect=(x0,y0,x1,y1,c)=>{ for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++) set(x,y,c); };
     const G=(x,y,len,d)=>GS.push({x,y,len,dx:d[0],dy:d[1]});
-    if(type==='gate'){ init(ri(9,11)); const b=h-4; rect(0,0,1,b,'c'); rect(5,0,6,b,'c'); rect(0,b+1,1,b+1,'p'); rect(5,b+1,6,b+1,'p'); if(ch(.6)){ set(0,b+2,'p'); set(6,b+2,'p'); }
+    // zone painters: a board can be put together from two to four differently filled zones
+    const PA={
+      block:(x0,y0,x1,y1)=>{ rect(x0,y0,x1,y1,'c'); },
+      crates:(x0,y0,x1,y1)=>{ rect(x0,y0,x1,y1,'c'); for(let y=y0+ri(0,1);y<=y1;y+=2) rect(x0,y,x1,y,'q'); },
+      cols:(x0,y0,x1,y1)=>{ const o=ri(0,1); for(let x=x0;x<=x1;x++){ if((x-x0+o)%2===0) rect(x,y0,x,y1,'c'); else { rect(x,y0,x,y1,'p'); set(x,ri(y0,y1),'.'); if(ch(.5)&&y1-y0>=2){ set(x,y0,'.'); G(x,y0,1,DN); } } } },
+      scatter:(x0,y0,x1,y1)=>{ for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++){ const k=r(); if(k<.42) set(x,y,'c'); else if(k<.52) set(x,y,'p'); else if(k<.58) set(x,y,'q'); } },
+      ring:(x0,y0,x1,y1)=>{ rect(x0,y0,x1,y1,'c'); if(x1-x0>=2&&y1-y0>=2){ rect(x0+1,y0+1,x1-1,y1-1,'p'); if(y1-y0>=3) G(ri(x0+1,x1-1),y0+1,y1-y0-2,DN); } },
+      tubes:(x0,y0,x1,y1)=>{ const o=ri(0,1); for(let x=x0;x<=x1;x++){ if((x-x0+o)%2===0&&y1-y0>=2){ const t=ri(0,Math.max(0,y1-y0-2)); rect(x,y0,x,y0+t-1,'p'); G(x,y0+t,y1-y0-t,DN); } else rect(x,y0,x,y1,'c'); } },
+      rows:(x0,y0,x1,y1)=>{ for(let y=y0;y<=y1;y++){ if((y-y0)%2===0) rect(x0,y,x1,y,'c'); else { rect(x0,y,x1,y,'p'); set(ri(x0,x1),y,'.'); } } },
+      diag:(x0,y0,x1,y1)=>{ const o=ri(0,2), sg=ch(.5)?1:-1; for(let y=y0;y<=y1;y++) for(let x=x0;x<=x1;x++) set(x,y,(((x*sg+y+o)%3)+3)%3===0?'p':'c'); },
+      open:(x0,y0,x1,y1)=>{ const bx=ri(x0,x1), by=ri(y0,y1); set(bx,by,'p'); if(ch(.6)) set(Math.min(x1,bx+1),by,'p'); if(ch(.5)) set(bx,Math.min(y1,by+1),'p'); for(let k=ri(2,5);k>0;k--){ const x=ri(x0,x1), y=ri(y0,y1); if(m[y]&&m[y][x]==='.') set(x,y,'c'); } } };
+    const PN=Object.keys(PA), pick=()=>PN[ri(0,PN.length-1)], two=()=>{ const a=pick(); let b; do{ b=pick(); }while(b===a); return [a,b]; };
+    if(type==='mixH'){ init(ri(9,11)); const sp=ri(3,h-5), [a,b]=two(); PA[a](0,0,6,sp-1); if(ch(.45)){ rect(0,sp,6,sp,'p'); set(ri(0,6),sp,'.'); if(ch(.5)) set(ri(0,6),sp,'.'); PA[b](0,sp+1,6,h-2); } else PA[b](0,sp,6,h-2); if(ch(.4)){ set(0,h-1,'p'); set(6,h-1,'p'); } }
+    else if(type==='mixV'){ init(ri(8,11)); const sx=ri(2,4), [a,b]=two(); PA[a](0,0,sx-1,h-2); PA[b](sx+1,0,6,h-2); if(ch(.4)) rect(sx,ri(0,2),sx,ri(3,h-4),'p'); else if(ch(.5)) G(sx,0,ri(2,h-4),DN); }
+    else if(type==='mixQ'){ init(ri(9,11)); const sx=ri(2,4), sy=ri(3,h-5); [[0,0,sx-1,sy-1],[sx+1,0,6,sy-1],[0,sy+1,sx-1,h-2],[sx+1,sy+1,6,h-2]].forEach(z=>{ if(ch(.85)) PA[pick()](...z); }); if(ch(.5)) set(sx,sy,'p'); if(ch(.4)) rect(0,sy,ri(0,sx-1),sy,'p'); if(ch(.4)) rect(ri(sx+1,6),sy,6,sy,'p'); }
+    else if(type==='blob'){ init(ri(9,11)); for(let k=ri(2,4);k>0;k--){ let x=ri(0,6), y=ri(0,h-3); for(let st=ri(3,7);st>0;st--){ set(x,y,'p'); const d=D4[ri(0,3)]; x=Math.max(0,Math.min(6,x+d[0])); y=Math.max(0,Math.min(h-3,y+d[1])); } }
+      for(let y=0;y<h-1;y++) for(let x=0;x<W;x++) if(m[y][x]==='.'&&ch(.62)) set(x,y,ch(.12)?'q':'c'); for(let k=ri(1,3);k>0;k--) G(ri(0,6),ri(0,h-4),ri(1,3),DN); }
+    else if(type==='packed'){ init(ri(9,11)); const x0=ch(.5)?0:1, x1=ch(.5)?6:5; rect(x0,0,x1,h-2,'c'); if(x0) rect(0,0,0,h-2,'p'); if(x1<6) rect(6,0,6,h-2,'p'); const gy=ri(3,h-5), gx=ri(x0,x1-2); for(let x=gx;x<gx+3;x++) G(x,gy,1,DN); rect(ri(x0,x1-2),1,x1,1,'q'); if(ch(.6)) rect(x0,gy-2,ri(x0+1,x1),gy-2,'q'); }
+    else if(type==='gate'){ init(ri(9,11)); const b=h-4; rect(0,0,1,b,'c'); rect(5,0,6,b,'c'); rect(0,b+1,1,b+1,'p'); rect(5,b+1,6,b+1,'p'); if(ch(.6)){ set(0,b+2,'p'); set(6,b+2,'p'); }
       rect(2,2,2,b-2,'p'); rect(4,2,4,b-2,'p'); G(2,0,1,DN); G(4,0,1,DN); G(2,b-1,1,DN); G(4,b-1,1,DN); if(ch(.5)) set(2,ri(3,b-3),'.'); if(ch(.5)) set(4,ri(3,b-3),'.');
       for(const x of [0,1,5,6]) if(ch(.7)) set(x,b,'q'); if(ch(.5)){ set(0,1,'q'); set(6,1,'q'); } if(ch(.4)) rect(3,0,3,ri(0,1),'c'); }
     else if(type==='plaza'){ init(ri(9,11)); rect(4,0,6,h-3,'c'); rect(4,h-2,6,h-2,'p'); if(ch(.5)) rect(5,ri(2,4),5,ri(5,6),'q'); else rect(4,ri(1,3),4,ri(4,5),'q');
@@ -219,7 +239,7 @@ function gen(n){ const W=7, DN=[0,1], RT=[1,0], LT=[-1,0]; const type=typeFor(n)
     const loose=()=>{ const a=[]; g.forEach((c,i)=>{ if(c&&c.t==='c'&&c.tun==null) a.push(i); }); return a; };
     if(garages.length) while(carsLeft(L)%3) garages[ri(0,garages.length-1)].q.push(0); else while(carsLeft(L)%3){ const a=loose(); g[a[ri(0,a.length-1)]]=null; }
     const total=carsLeft(L); if(total<(n<3?18:27)||total>84) continue;
-    const fm=new Set(freeMoves(L)); if(fm.size<2||fm.size>(attempt<200?6:9)) continue;
+    const fm=new Set(freeMoves(L)); if(fm.size<2||fm.size>(attempt<120?6:attempt<300?9:13)) continue;
     const blocked=loose().filter(i=>!fm.has(i)); const lk=garages.filter(q=>q.locked); if(blocked.length<lk.length+3) continue;
     lk.forEach(q=>{ const i=blocked.splice(ri(0,blocked.length-1),1)[0]; g[i].key=q.id; });
     if(n>=3){ const pc=Math.min(.22,.06+n*.008); blocked.forEach(i=>{ if(g[i].want||ch(pc)) g[i].hid=true; }); }
